@@ -46,15 +46,22 @@ describe("classifyParts", () => {
         status: { type: "requires-action" },
         approval: { id: "call_3" },
       }),
+      part({
+        type: "tool-call",
+        toolCallId: "call_lookup",
+        toolName: "run_query",
+        status: { type: "complete" },
+        result: { columns: ["column_name"], rows: [["id"], ["name"]], truncated: false },
+      }),
       part({ type: "text", text: "Done." }),
       part({ type: "data", name: "reply-model", data: { model: "hy4-flash-free", fallback: false } }),
     ];
     const answerFrom = runActivityStartsAt(parts);
-    expect(answerFrom).toBe(4);
+    expect(answerFrom).toBe(5);
     expect(classifyParts(parts, answerFrom)).toEqual({
-      activity: [0, 1, 3],
+      activity: [0, 1, 3, 5],
       attention: [4],
-      visible: [2, 5, 6],
+      visible: [2, 6, 7],
     });
   });
 });

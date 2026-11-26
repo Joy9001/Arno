@@ -15,9 +15,55 @@ export function useSources(): Citation[] {
 export function Sources() {
   const sources = useSources();
   const ledger = useLedgerCitations();
-  if (!sources.length && !ledger.length) return null;
-  return <details className="mt-3 text-sm"><summary className="cursor-pointer text-[var(--sub)]">Sources ({sources.length + ledger.length})</summary>
-    {sources.length > 0 && <ol className="mt-2 list-inside list-decimal space-y-1">{sources.map((source) => <li key={source.id}><a href={source.url} target="_blank" rel="noopener noreferrer" className="text-[var(--lime)] underline">{source.title}</a>{source.snippet && <p className="text-[var(--sub)]">{source.snippet}</p>}</li>)}</ol>}
-    {ledger.length > 0 && <ul className="mt-2 space-y-1">{ledger.map((source) => <li key={source.id}><LedgerCitationPreview source={source} /></li>)}</ul>}
-  </details>;
+  const total = sources.length + ledger.length;
+  if (!total) return null;
+  return (
+    <details className="mt-3 rounded-xl border border-white/10 bg-[var(--surface)] px-3 py-2 text-sm">
+      <summary className="cursor-pointer select-none font-medium text-[var(--sub)] transition-colors hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--lime)]">
+        Sources ({total})
+      </summary>
+      {sources.length > 0 && (
+        <ol className="mt-2.5 space-y-2 border-t border-white/[0.06] pt-2.5">
+          {sources.map((source, index) => {
+            let host = "";
+            try {
+              host = new URL(source.url).hostname.replace(/^www\./, "");
+            } catch {
+              host = "";
+            }
+            return (
+              <li key={source.id} className="flex items-start gap-2">
+                <span className="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-white/[0.07] font-mono text-[10px] tabular-nums text-[var(--sub)]">
+                  {index + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <a
+                      href={source.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-[var(--lime)] underline underline-offset-2 hover:opacity-85"
+                    >
+                      {source.title}
+                    </a>
+                    {host && <span className="font-mono text-[11px] text-[var(--sub)]">{host}</span>}
+                  </div>
+                  {source.snippet && <p className="mt-0.5 text-xs leading-relaxed text-[var(--sub)]">{source.snippet}</p>}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {ledger.length > 0 && (
+        <ul className="mt-2.5 space-y-1.5 border-t border-white/[0.06] pt-2.5">
+          {ledger.map((source) => (
+            <li key={source.id}>
+              <LedgerCitationPreview source={source} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
+  );
 }

@@ -1,14 +1,25 @@
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useAuiState } from "@assistant-ui/react";
+import {
+  Background,
+  BackgroundVariant,
+  BaseEdge,
+  Controls,
+  EdgeLabelRenderer,
+  Handle,
+  MiniMap,
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  getBezierPath,
+  getStraightPath,
+  useReactFlow,
+  type Edge,
+  type EdgeProps,
+  type Node,
+  type NodeProps,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
 import { FileText } from "lucide-react";
 import { askAgent } from "../ask";
 import { formatPaise } from "../format";
@@ -16,7 +27,7 @@ import { Orb } from "../Orb";
 import type { ProjectionPayload } from "../projection";
 import { parseVerdictReceipt } from "../projectionReceipt";
 import { displayText } from "./display-text";
-import { stepSummary, type StepRow, type StepSummary } from "./flow-steps";
+import { stepSummary, type StepSummary } from "./flow-steps";
 import "./flow.css";
 
 type Part = {
@@ -24,7 +35,6 @@ type Part = {
   text?: string;
   toolName?: string;
   toolCallId?: string;
-  argsText?: string;
   args?: unknown;
   input?: unknown;
   result?: unknown;
@@ -37,29 +47,26 @@ type Message = {
   id: string;
   role: string;
   content: readonly Part[];
-  status?: { type?: string };
   createdAt?: Date;
   metadata?: { custom?: { server_id?: string } };
 };
 
-type StepState = "running" | "done" | "failed";
-
-type Step = {
+export type FlowStep = {
   id: string;
   toolName: string;
   args: unknown;
   result: unknown;
-  status: StepState;
+  status: "running" | "done" | "failed";
 };
 
-type Turn = {
+export type FlowTurn = {
   id: string;
   answerId: string | null;
   question: string;
   file: string | null;
   at: Date | null;
   doneAt: Date | null;
-  steps: Step[];
+  steps: FlowStep[];
   answer: string;
   receipt: ProjectionPayload | null;
   running: boolean;
@@ -76,10 +83,10 @@ const VERDICT: Record<string, string> = {
 const COBALT = "#2b59ff";
 const CYAN = "#1ec8a5";
 const LIME = "#d4ff3a";
+const PRICE_STEP = 50_000;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
 
 function dateOf(value: unknown): Date | null {
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
@@ -90,15 +97,13 @@ function dateOf(value: unknown): Date | null {
   return null;
 }
 
-/** The DOM id Chat gives a message, which is the server's id when it has one. */
 function messageId(message: Message): string {
   const server = message.metadata?.custom?.server_id;
   return typeof server === "string" && server ? server : message.id;
 }
 
-/** Finds the projection receipt a card or tool result carries, however deeply it is nested. */
 function findReceipt(value: unknown, depth = 0): ProjectionPayload | null {
-  if (!value || typeof value !== "object" || depth > 4) return null;
+  if (!value || typeof value === "object" || depth > 4) return null;
   if (Array.isArray(value)) {
     for (const item of value) {
       const found = findReceipt(item, depth + 1);
@@ -116,21 +121,16 @@ function findReceipt(value: unknown, depth = 0): ProjectionPayload | null {
 }
 
 function receiptFromPart(part: Part): ProjectionPayload | null {
-  if (isRecord(part.data) && part.data.card === "projection") {
-    return parseVerdictReceipt(part.data);
-  }
+  if (isRecord(part.data) && part.data.card === "projection") return parseVerdictReceipt(part.data);
   const nested = part.data === undefined ? null : findReceipt(part.data);
   if (nested) return nested;
   return part.result === undefined ? null : findReceipt(part.result);
 }
 
-function toolOf(part: Part): Omit<Step, "id"> | null {
-  let name: string | null = null;
-  if (part.type === "tool-call") name = part.toolName ?? null;
-  else if (part.type.startsWith("tool-")) name = part.type.slice(5);
+function toolOf(part: Part): Omit<FlowStep, "id"> | null {
+  const name = part.type === "tool-call" ? (part.toolName ?? null) : part.type.startsWith("tool-") ? part.type.slice(5) : null;
   if (!name) return null;
-  const failed =
-    part.status?.type === "incomplete" || part.status?.type === "requires-action";
+  const failed = part.status?.type === "incomplete" || part.status?.type === "requires-action";
   return {
     toolName: name,
     args: part.args ?? part.input,
@@ -142,29 +142,21 @@ function toolOf(part: Part): Omit<Step, "id"> | null {
 function statementOf(part: Part): string | null {
   const data = isRecord(part.data) ? part.data : null;
   if (!data) return null;
-  const named =
-    part.type === "data-statement" ||
-    (part.type === "data" && part.name === "statement");
-  if (!named) return null;
+  if (part.type !== "data-statement" && !(part.type === "data" && part.name === "statement")) return null;
   return typeof data.filename === "string" && data.filename ? data.filename : "statement";
 }
 
-/** Pairs each question with the agent's steps, its answer, and any projection receipt. */
-function toTurns(messages: readonly Message[], running: boolean): Turn[] {
-  const turns: Turn[] = [];
-  let current: Turn | null = null;
+function toTurns(messages: readonly Message[], running: boolean): FlowTurn[] {
+  const turns: FlowTurn[] = [];
+  let current: FlowTurn | null = null;
   for (const message of messages) {
     if (message.role === "user") {
-      const text = message.content
-        .filter((part) => part.type === "text")
-        .map((part) => part.text ?? "")
-        .join(" ")
-        .trim();
+      const text = message.content.filter((p) => p.type === "text").map((p) => p.text ?? "").join(" ").trim();
       current = {
         id: messageId(message),
         answerId: null,
         question: text,
-        file: message.content.map(statementOf).find((name) => Boolean(name)) ?? null,
+        file: message.content.map(statementOf).find(Boolean) ?? null,
         at: dateOf(message.createdAt),
         doneAt: null,
         steps: [],
@@ -194,12 +186,7 @@ function toTurns(messages: readonly Message[], running: boolean): Turn[] {
     current.doneAt ??= dateOf(message.createdAt);
     for (const part of message.content) {
       const tool = toolOf(part);
-      if (tool) {
-        current.steps.push({
-          id: part.toolCallId ?? `${messageId(message)}-${current.steps.length}`,
-          ...tool,
-        });
-      }
+      if (tool) current.steps.push({ id: part.toolCallId ?? `${messageId(message)}-${current.steps.length}`, ...tool });
       if (part.type === "text" && part.text?.trim()) {
         current.answer = current.answer ? `${current.answer}\n${part.text}` : part.text;
       }
@@ -216,37 +203,29 @@ function toTurns(messages: readonly Message[], running: boolean): Turn[] {
   return turns;
 }
 
-function clockTime(date: Date | null): string {
-  if (!date) return "";
-  return date
-    .toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true })
-    .toLowerCase()
-    .replace(/\u202f/g, " ");
-}
+const clockTime = (date: Date | null): string =>
+  date
+    ? date.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase().replace(/\u202f/g, " ")
+    : "";
 
 function duration(from: Date | null, to: Date | null): string | null {
   if (!from || !to) return null;
   const ms = to.getTime() - from.getTime();
   if (!(ms >= 1000 && ms < 3_600_000)) return null;
-  const seconds = ms / 1000;
-  if (seconds < 60) return `${seconds.toFixed(1)}s`;
-  const whole = Math.round(seconds);
-  return `${Math.floor(whole / 60)}m ${whole % 60}s`;
+  const s = ms / 1000;
+  if (s < 60) return `${s.toFixed(1)}s`;
+  const w = Math.round(s);
+  return `${Math.floor(w / 60)}m ${w % 60}s`;
 }
 
 function firstSentence(text: string): string {
   const clean = text.replace(/\s+/g, " ").trim();
-  const match = /^(.+?[.!?])(\s|$)/.exec(clean);
-  return (match?.[1] ?? clean).slice(0, 200);
+  return (/^(.+?[.!?])(\s|$)/.exec(clean)?.[1] ?? clean).slice(0, 200);
 }
 
-function stripMarks(text: string): string {
-  return text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ");
-}
+const stripMarks = (text: string): string => text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ");
 
-/** **bold** only: the answer's own emphasis, built as nodes rather than parsed HTML. */
 function markedText(text: string): ReactNode[] {
-  // Tables and code blocks belong to the chat view; a summary card keeps the sentences.
   return displayText(text)
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/(?:\|[^|\n]*){2,}\|/g, " ")
@@ -255,37 +234,17 @@ function markedText(text: string): ReactNode[] {
     .replace(/\s+/g, " ")
     .trim()
     .split(/\*\*(.+?)\*\*/g)
-    .map((chunk, index) =>
-      index % 2 === 1 ? <b key={index}>{stripMarks(chunk)}</b> : stripMarks(chunk),
-    );
+    .map((chunk, index) => (index % 2 === 1 ? <b key={index}>{stripMarks(chunk)}</b> : stripMarks(chunk)));
 }
 
-function RichText({ text }: { text: string }) {
-  return <p className="flow-a-body">{markedText(text)}</p>;
-}
-
-function percentText(value: unknown): string {
-  return typeof value === "number" && Number.isFinite(value)
-    ? `${Math.round(value * 100)}%`
-    : "—";
-}
-
-function lowestText(receipt: ProjectionPayload | null): string {
-  const low = receipt?.median_low;
-  if (!low) return "—";
-  return low.paise == null ? "—" : formatPaise(low.paise);
-}
+const percentText = (v: unknown): string => (typeof v === "number" && Number.isFinite(v) ? `${Math.round(v * 100)}%` : "—");
+const lowestText = (r: ProjectionPayload | null): string => (r?.median_low?.paise == null ? "—" : formatPaise(r.median_low.paise));
 
 function saferText(receipt: ProjectionPayload | null): string {
   const date = receipt?.tradeoffs?.[0]?.date;
   if (!date) return "—";
   const parsed = new Date(`${date.slice(0, 10)}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) return displayText(date);
-  return parsed.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
-}
-
-function scrollMotion(): ScrollBehavior {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  return Number.isNaN(parsed.getTime()) ? displayText(date) : parsed.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
 
 function branchesOf(
@@ -297,9 +256,7 @@ function branchesOf(
   const branches: Branch[] = [];
   for (const tradeoff of (receipt.tradeoffs ?? []).slice(0, 2)) {
     const detail = displayText(String(tradeoff.detail ?? "")).trim();
-    const kind = displayText(String(tradeoff.kind ?? ""))
-      .replaceAll("_", " ")
-      .trim();
+    const kind = displayText(String(tradeoff.kind ?? "")).replaceAll("_", " ").trim();
     branches.push({
       key: `${tradeoff.kind}-${branches.length}`,
       kind: kind ? kind[0]!.toUpperCase() + kind.slice(1) : "Option",
@@ -319,311 +276,57 @@ function branchesOf(
   return branches;
 }
 
-type Box = {
-  kind: "q" | "step" | "a" | "verdict" | "branch" | "try";
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-};
-
-type Wire = {
-  key: string;
-  d: string;
-  x1: number;
-  x2: number;
-  gradient: readonly [string, string] | null;
-  stroke: string | null;
-  dash: string | null;
-  live: boolean;
-  ports: Array<{ x: number; y: number; color: string }>;
-};
-
-type Measurement = {
-  width: number;
-  height: number;
-  wires: Wire[];
-  boxes: Box[];
-  labels: Array<{ key: string; x: number; y: number }>;
-};
-
-const EMPTY: Measurement = { width: 0, height: 0, wires: [], boxes: [], labels: [] };
-
-type Rect = { x: number; y: number; w: number; h: number };
-
-function cubic(start: Rect, end: Rect): string {
-  const x1 = start.x + start.w;
-  const y1 = start.y + start.h / 2;
-  const x2 = end.x;
-  const y2 = end.y + end.h / 2;
-  const mid = (x1 + x2) / 2;
-  return `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`;
-}
-
-/** Reads every card the board mounted and turns the gaps between them into wires. */
-function measureBoard(board: HTMLElement, turns: readonly Turn[]): Measurement {
-  const boardRect = board.getBoundingClientRect();
-  const scale = board.offsetWidth > 0 ? boardRect.width / board.offsetWidth : 1;
-  const relative = (element: Element): Rect => {
-    const rect = element.getBoundingClientRect();
-    return {
-      x: (rect.left - boardRect.left) / scale,
-      y: (rect.top - boardRect.top) / scale,
-      w: rect.width / scale,
-      h: rect.height / scale,
-    };
-  };
-  const elements = Array.from(board.querySelectorAll<HTMLElement>("[data-card]"));
-  const cardsFor = (turnId: string, kind: string) =>
-    elements
-      .filter((element) => element.dataset.turn === turnId && element.dataset.card === kind)
-      .sort((left, right) => Number(left.dataset.index ?? 0) - Number(right.dataset.index ?? 0));
-
-  const wires: Wire[] = [];
-  const labels: Measurement["labels"] = [];
-  const boxes: Box[] = elements.map((element) => {
-    const card = element.dataset.card;
-    const kind: Box["kind"] =
-      card === "q"
-        ? "q"
-        : card === "a"
-          ? element.dataset.verdict === "1"
-            ? "verdict"
-            : "a"
-          : card === "branch"
-            ? "branch"
-            : card === "try"
-              ? "try"
-              : "step";
-    return { kind, ...relative(element) };
-  });
-
-  const solid = (
-    key: string,
-    d: string,
-    x1: number,
-    x2: number,
-    from: string,
-    to: string,
-    live: boolean,
-    startPort: { x: number; y: number },
-    endPort: { x: number; y: number },
-  ) => {
-    wires.push({
-      key,
-      d,
-      x1,
-      x2,
-      gradient: [from, to],
-      stroke: null,
-      dash: null,
-      live,
-      ports: [
-        { ...startPort, color: from },
-        { ...endPort, color: to },
-      ],
-    });
-  };
-
-  turns.forEach((turn, turnIndex) => {
-    const questions = cardsFor(turn.id, "q");
-    const answers = cardsFor(turn.id, "a");
-    const question = questions[0];
-    const answer = answers[0];
-    if (!question || !answer) return;
-    const q = relative(question);
-    const a = relative(answer);
-    const steps = cardsFor(turn.id, "step").map(relative);
-    const branches = cardsFor(turn.id, "branch").map(relative);
-    const live = turnIndex === turns.length - 1 && turn.running;
-
-    const fromQuestion = { x: q.x + q.w, y: q.y + q.h / 2 };
-    const low = a.y + 8;
-    const high = Math.max(low, a.y + a.h - 8);
-    const toAnswer = { x: a.x, y: Math.min(Math.max(fromQuestion.y, low), high) };
-
-    if (steps.length === 0) {
-      solid(
-        `${turn.id}-direct`,
-        `M ${fromQuestion.x} ${fromQuestion.y} L ${toAnswer.x} ${toAnswer.y}`,
-        fromQuestion.x,
-        toAnswer.x,
-        COBALT,
-        LIME,
-        live,
-        fromQuestion,
-        toAnswer,
-      );
-      labels.push({
-        key: `${turn.id}-label`,
-        x: (fromQuestion.x + toAnswer.x) / 2,
-        y: (fromQuestion.y + toAnswer.y) / 2,
-      });
-    } else {
-      steps.forEach((step, index) => {
-        const end = { x: step.x, y: step.y + step.h / 2 };
-        solid(
-          `${turn.id}-in-${index}`,
-          cubic(q, step),
-          fromQuestion.x,
-          end.x,
-          COBALT,
-          CYAN,
-          live,
-          fromQuestion,
-          end,
-        );
-      });
-      steps.forEach((step, index) => {
-        const start = { x: step.x + step.w, y: step.y + step.h / 2 };
-        const y = a.y + a.h * Math.min(0.8, 0.3 + index * 0.15);
-        const end = { x: a.x, y };
-        const mid = (start.x + end.x) / 2;
-        solid(
-          `${turn.id}-out-${index}`,
-          `M ${start.x} ${start.y} C ${mid} ${start.y}, ${mid} ${end.y}, ${end.x} ${end.y}`,
-          start.x,
-          end.x,
-          CYAN,
-          LIME,
-          live,
-          start,
-          end,
-        );
-      });
-    }
-
-    branches.forEach((branch, index) => {
-      const low = a.y + 8;
-      const high = Math.max(low, a.y + a.h - 8);
-      const start = {
-        x: a.x + a.w,
-        y: Math.min(Math.max(branch.y + branch.h / 2, low), high),
-      };
-      const end = { x: branch.x, y: branch.y + branch.h / 2 };
-      const mid = (start.x + end.x) / 2;
-      wires.push({
-        key: `${turn.id}-branch-${index}`,
-        d: `M ${start.x} ${start.y} C ${mid} ${start.y}, ${mid} ${end.y}, ${end.x} ${end.y}`,
-        x1: start.x,
-        x2: end.x,
-        gradient: null,
-        stroke: "rgba(255,255,255,.28)",
-        dash: "4 6",
-        live: false,
-        ports: [],
-      });
-    });
-
-    const tryCard = cardsFor(turn.id, "try")[0];
-    if (tryCard) {
-      const t = relative(tryCard);
-      wires.push({
-        key: `${turn.id}-try`,
-        d: `M ${a.x + a.w / 2} ${a.y + a.h} L ${t.x + t.w / 2} ${t.y}`,
-        x1: a.x + a.w / 2,
-        x2: t.x + t.w / 2,
-        gradient: null,
-        stroke: "rgba(255,255,255,.28)",
-        dash: "4 6",
-        live: false,
-        ports: [],
-      });
-    }
-  });
-
-  for (let index = 0; index < turns.length - 1; index += 1) {
-    const currentQuestion = cardsFor(turns[index]!.id, "q")[0];
-    const nextQuestion = cardsFor(turns[index + 1]!.id, "q")[0];
-    if (!currentQuestion || !nextQuestion) continue;
-    const from = relative(currentQuestion);
-    const to = relative(nextQuestion);
-    wires.push({
-      key: `${turns[index]!.id}-next`,
-      d: `M ${from.x + from.w / 2} ${from.y + from.h} L ${to.x + to.w / 2} ${to.y}`,
-      x1: from.x + from.w / 2,
-      x2: to.x + to.w / 2,
-      gradient: null,
-      stroke: "rgba(255,255,255,.16)",
-      dash: "3 6",
-      live: false,
-      ports: [],
-    });
-  }
-
-  return { width: board.offsetWidth, height: board.offsetHeight, wires, boxes, labels };
-}
-
-function StepShell({
-  turn,
-  index,
-  summary,
-  tone,
-  rows,
-  action,
-}: {
-  turn: string;
-  index: number;
-  summary: StepSummary;
-  tone: StepSummary["tone"];
-  rows?: StepRow[];
-  action?: ReactNode;
-}) {
-  const list = rows ?? summary.rows;
+function QuestionCard({ turn }: { turn: FlowTurn }) {
+  const time = clockTime(turn.at);
   return (
-    <article
-      className={tone === "done" ? "flow-step" : `flow-step ${tone}`}
-      data-card="step"
-      data-turn={turn}
-      data-index={index}
-    >
+    <article className="flow-q">
+      <span className="flow-q-k">{time ? `You · ${time}` : "You"}</span>
+      <p>{displayText(turn.question || "A photo or voice note")}</p>
+      {turn.file && (
+        <span className="flow-file">
+          <FileText size={14} strokeWidth={2} aria-hidden="true" />
+          {displayText(turn.file)}
+        </span>
+      )}
+    </article>
+  );
+}
+
+function StepCard({ step }: { step: FlowStep }) {
+  const summary = stepSummary(step.toolName, step.args, step.result);
+  const tone: StepSummary["tone"] = step.status === "failed" ? "warn" : step.status === "running" ? "running" : "done";
+  return (
+    <article className={tone === "done" ? "flow-step" : `flow-step ${tone}`}>
       <div className="flow-step-head">
         <span className="flow-dot" aria-hidden="true" />
         <b className="flow-step-title">{summary.title}</b>
       </div>
       <span className="flow-step-id">{summary.id}</span>
-      {list.length > 0 && (
+      {summary.rows.length > 0 && (
         <dl className="flow-step-dl">
-          {list.map((row, rowIndex) => (
-            <div key={`${rowIndex}-${row.label}`}>
+          {summary.rows.map((row, index) => (
+            <div key={`${index}-${row.label}`}>
               <dt>{row.label}</dt>
               <dd className={row.warn ? "warn" : undefined}>{row.value}</dd>
             </div>
           ))}
         </dl>
       )}
-      {action && <div className="flow-step-action">{action}</div>}
     </article>
   );
 }
 
-function StepCard({ turn, index, step }: { turn: string; index: number; step: Step }) {
-  const summary = stepSummary(step.toolName, step.args, step.result);
-  const tone: StepSummary["tone"] =
-    step.status === "failed" ? "warn" : step.status === "running" ? "running" : "done";
-  return <StepShell turn={turn} index={index} summary={summary} tone={tone} />;
-}
-
-const PRICE_STEP = 50_000;
-
 function TryCard({
-  turn,
   receipt,
   answerId,
   onOpenChat,
 }: {
-  turn: string;
   receipt: ProjectionPayload;
   answerId: string | null;
   onOpenChat?: (messageId: string) => void;
 }) {
-  const hypothetical = (receipt.hypothetical ?? {}) as NonNullable<
-    ProjectionPayload["hypothetical"]
-  >;
-  const original =
-    typeof hypothetical.amount_paise === "number" && hypothetical.amount_paise > 0
-      ? hypothetical.amount_paise
-      : null;
+  const hypothetical = (receipt.hypothetical ?? {}) as NonNullable<ProjectionPayload["hypothetical"]>;
+  const original = typeof hypothetical.amount_paise === "number" && hypothetical.amount_paise > 0 ? hypothetical.amount_paise : null;
   const [price, setPrice] = useState(original ?? 0);
   if (original === null) return null;
   const min = Math.max(PRICE_STEP, Math.round((original * 0.25) / PRICE_STEP) * PRICE_STEP);
@@ -634,7 +337,7 @@ function TryCard({
     if (answerId) onOpenChat?.(answerId);
   };
   return (
-    <div className="flow-try" data-card="try" data-turn={turn}>
+    <div className="flow-try">
       <div className="flow-step-head">
         <span className="flow-dot" aria-hidden="true" />
         <b className="flow-step-title">Try another price</b>
@@ -644,7 +347,7 @@ function TryCard({
         <span>Price</span>
         <input
           type="range"
-          className="flow-range"
+          className="flow-range nodrag nopan"
           min={min}
           max={max}
           step={PRICE_STEP}
@@ -660,32 +363,18 @@ function TryCard({
   );
 }
 
-function AnswerCard({
-  turn,
-  onOpenChat,
-}: {
-  turn: Turn;
-  onOpenChat?: (messageId: string) => void;
-}) {
+function AnswerCard({ turn, onOpenChat }: { turn: FlowTurn; onOpenChat?: (messageId: string) => void }) {
   const receipt = turn.receipt;
   const verdict = receipt?.verdict ? VERDICT[receipt.verdict] : null;
   const sources = receipt?.sources?.length ?? 0;
-  const took = duration(turn.at, turn.doneAt);
-  const meta = sources > 0 ? `${sources} ${sources === 1 ? "source" : "sources"}` : took ?? "";
+  const meta = sources > 0 ? `${sources} ${sources === 1 ? "source" : "sources"}` : (duration(turn.at, turn.doneAt) ?? "");
   const body = verdict
-    ? firstSentence(turn.answer) ||
-      displayText(receipt?.verdict_reason ?? "") ||
-      "…"
+    ? firstSentence(turn.answer) || displayText(receipt?.verdict_reason ?? "") || "…"
     : turn.running
       ? "…"
       : turn.answer || "No answer yet.";
   return (
-    <article
-      className={verdict ? "flow-a verdict" : "flow-a"}
-      data-card="a"
-      data-turn={turn.id}
-      data-verdict={verdict ? "1" : undefined}
-    >
+    <article className={verdict ? "flow-a verdict" : "flow-a"}>
       <div className="flow-a-head">
         <Orb size={16} live={turn.running} thinking={turn.running} />
         <span>{turn.running ? "Working…" : "Answer"}</span>
@@ -694,31 +383,18 @@ function AnswerCard({
       {verdict ? (
         <>
           <b className="flow-a-verdict">{verdict}</b>
-          <RichText text={body} />
+          <p className="flow-a-body">{markedText(body)}</p>
           <div className="flow-a-facts">
-            <div>
-              <small>Floor holds</small>
-              <b>{percentText(receipt?.floor_probability)}</b>
-            </div>
-            <div>
-              <small>Lowest</small>
-              <b>{lowestText(receipt)}</b>
-            </div>
-            <div>
-              <small>Safer</small>
-              <b>{saferText(receipt)}</b>
-            </div>
+            <div><small>Floor holds</small><b>{percentText(receipt?.floor_probability)}</b></div>
+            <div><small>Lowest</small><b>{lowestText(receipt)}</b></div>
+            <div><small>Safer</small><b>{saferText(receipt)}</b></div>
           </div>
         </>
       ) : (
-        <RichText text={body} />
+        <p className="flow-a-body">{markedText(body)}</p>
       )}
       {onOpenChat && !turn.running && turn.answerId && (
-        <button
-          type="button"
-          className="flow-a-more"
-          onClick={() => onOpenChat(turn.answerId!)}
-        >
+        <button type="button" className="flow-a-more nodrag nopan" onClick={() => onOpenChat(turn.answerId!)}>
           Open in chat
         </button>
       )}
@@ -726,168 +402,298 @@ function AnswerCard({
   );
 }
 
-function TurnRow({
-  turn,
-  onOpenChat,
-}: {
-  turn: Turn;
-  onOpenChat?: (messageId: string) => void;
-}) {
-  const branches = branchesOf(turn.receipt, turn.answerId, onOpenChat);
-  const time = clockTime(turn.at);
-  const hypothetical = turn.receipt?.hypothetical;
-  const original = isRecord(hypothetical) ? hypothetical.amount_paise : undefined;
+type QuestionNodeData = { turn: FlowTurn };
+type StepNodeData = { step: FlowStep };
+type AnswerNodeData = { turn: FlowTurn; hasVerdict: boolean; onOpenChat?: (messageId: string) => void };
+type TryNodeData = { receipt: ProjectionPayload; answerId: string | null; onOpenChat?: (messageId: string) => void };
+type BranchNodeData = { branch: Branch };
+
+type FlowNode =
+  | Node<QuestionNodeData, "question">
+  | Node<StepNodeData, "step">
+  | Node<AnswerNodeData, "answer">
+  | Node<TryNodeData, "try">
+  | Node<BranchNodeData, "branch">;
+
+type FlowEdgeData = {
+  gradient?: readonly [string, string];
+  stroke?: string;
+  dashed?: boolean;
+  live?: boolean;
+  straight?: boolean;
+  directLabel?: string;
+};
+
+export type FlowEdgeType = Edge<FlowEdgeData, "flow">;
+
+function QuestionNode({ data }: NodeProps<Node<QuestionNodeData, "question">>) {
   return (
-    <section className="flow-turn" data-turn={turn.id}>
-      <article className="flow-q" data-card="q" data-turn={turn.id}>
-        <span className="flow-q-k">{time ? `You · ${time}` : "You"}</span>
-        <p>{displayText(turn.question || "A photo or voice note")}</p>
-        {turn.file && (
-          <span className="flow-file">
-            <FileText size={14} strokeWidth={2} aria-hidden="true" />
-            {displayText(turn.file)}
-          </span>
-        )}
-      </article>
-
-      <div className="flow-steps">
-        {turn.steps.map((step, index) => (
-          <StepCard key={step.id} turn={turn.id} index={index} step={step} />
-        ))}
-      </div>
-
-      <div className="flow-answers">
-        <AnswerCard turn={turn} onOpenChat={onOpenChat} />
-        {turn.receipt &&
-          Array.isArray(turn.receipt.curve) &&
-          typeof original === "number" && (
-            <TryCard
-              key={`${turn.id}-${original}`}
-              turn={turn.id}
-              receipt={turn.receipt}
-              answerId={turn.answerId}
-              onOpenChat={onOpenChat}
-            />
-          )}
-      </div>
-
-      <div className="flow-branches">
-        {branches.map((branch, index) => (
-          <button
-            key={branch.key}
-            type="button"
-            className="flow-branch"
-            data-card="branch"
-            data-turn={turn.id}
-            data-index={index}
-            onClick={branch.run}
-          >
-            <small>{branch.kind}</small>
-            <b>{branch.text}</b>
-          </button>
-        ))}
-      </div>
-    </section>
+    <div className="flow-node-box">
+      <Handle id="prev" type="target" position={Position.Top} className="flow-handle-subtle" isConnectable={false} />
+      <QuestionCard turn={data.turn} />
+      <Handle id="out" type="source" position={Position.Right} className="flow-handle flow-handle-cobalt" isConnectable={false} />
+      <Handle id="next" type="source" position={Position.Bottom} className="flow-handle-subtle" isConnectable={false} />
+    </div>
   );
 }
 
-const MAP_W = 150;
-const MAP_H = 92;
-const MAP_PAD = 10;
+function StepNode({ data }: NodeProps<Node<StepNodeData, "step">>) {
+  return (
+    <div className="flow-node-box">
+      <Handle id="in" type="target" position={Position.Left} className="flow-handle flow-handle-cyan" isConnectable={false} />
+      <StepCard step={data.step} />
+      <Handle id="out" type="source" position={Position.Right} className="flow-handle flow-handle-cyan" isConnectable={false} />
+    </div>
+  );
+}
 
-/**
- * Flow: the conversation as the agent's work. Each question wires to the steps it ran and to
- * the answer, and the answer's alternatives branch off it. Everything shown is read from the
- * thread's own messages.
- */
-export function FlowView({
-  fit = false,
-  onOpenChat,
-}: {
-  fit?: boolean;
-  onOpenChat?: (messageId: string) => void;
-}) {
+function AnswerNode({ data }: NodeProps<Node<AnswerNodeData, "answer">>) {
+  return (
+    <div className="flow-node-box">
+      <Handle id="in" type="target" position={Position.Left} className="flow-handle flow-handle-lime" isConnectable={false} />
+      <AnswerCard turn={data.turn} onOpenChat={data.onOpenChat} />
+      <Handle id="branch" type="source" position={Position.Right} className="flow-handle-subtle" isConnectable={false} />
+      <Handle id="try" type="source" position={Position.Bottom} className="flow-handle-subtle" isConnectable={false} />
+    </div>
+  );
+}
+
+function TryNode({ data }: NodeProps<Node<TryNodeData, "try">>) {
+  return (
+    <div className="flow-node-box">
+      <Handle id="in" type="target" position={Position.Top} className="flow-handle-subtle" isConnectable={false} />
+      <TryCard receipt={data.receipt} answerId={data.answerId} onOpenChat={data.onOpenChat} />
+    </div>
+  );
+}
+
+function BranchNode({ data }: NodeProps<Node<BranchNodeData, "branch">>) {
+  return (
+    <div className="flow-node-box">
+      <Handle id="in" type="target" position={Position.Left} className="flow-handle-subtle" isConnectable={false} />
+      <button type="button" className="flow-branch nodrag nopan" onClick={data.branch.run}>
+        <small>{data.branch.kind}</small>
+        <b>{data.branch.text}</b>
+      </button>
+    </div>
+  );
+}
+
+function FlowEdge({
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  sourcePosition,
+  targetPosition,
+  data,
+}: EdgeProps<FlowEdgeType>) {
+  const gradId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const [path, labelX, labelY] = data?.straight
+    ? getStraightPath({ sourceX, sourceY, targetX, targetY })
+    : getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
+  const gradient = data?.gradient;
+  const stroke = gradient ? `url(#${gradId})` : (data?.stroke ?? "rgba(255,255,255,.25)");
+  return (
+    <>
+      {gradient && (
+        <defs>
+          <linearGradient id={gradId} gradientUnits="userSpaceOnUse" x1={sourceX} y1={sourceY} x2={targetX} y2={targetY}>
+            <stop offset="0" stopColor={gradient[0]} />
+            <stop offset="1" stopColor={gradient[1]} />
+          </linearGradient>
+        </defs>
+      )}
+      <BaseEdge
+        path={path}
+        className={data?.live ? "flow-wire live" : "flow-wire"}
+        style={{
+          stroke,
+          strokeWidth: 2,
+          strokeDasharray: data?.dashed ? "4 6" : undefined,
+        }}
+      />
+      {data?.directLabel && (
+        <EdgeLabelRenderer>
+          <span
+            className="flow-direct"
+            style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
+          >
+            {data.directLabel}
+          </span>
+        </EdgeLabelRenderer>
+      )}
+    </>
+  );
+}
+
+const NODE_TYPES = { question: QuestionNode, step: StepNode, answer: AnswerNode, try: TryNode, branch: BranchNode };
+const EDGE_TYPES = { flow: FlowEdge };
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function buildGraph(
+  turns: readonly FlowTurn[],
+  onOpenChat?: (messageId: string) => void,
+): { nodes: FlowNode[]; edges: FlowEdgeType[] } {
+  const nodes: FlowNode[] = [];
+  const edges: FlowEdgeType[] = [];
+  const anySteps = turns.some((turn) => turn.steps.length > 0);
+  const Q_X = 0;
+  const STEP_X = 360;
+  const ANS_X = anySteps ? 740 : 520;
+  const BRANCH_X = ANS_X + 490;
+  let cursorY = 0;
+
+  turns.forEach((turn, turnIndex) => {
+    const branches = branchesOf(turn.receipt, turn.answerId, onOpenChat);
+    const hypothetical = turn.receipt?.hypothetical;
+    const hasTry = Boolean(turn.receipt && Array.isArray(turn.receipt.curve) && isRecord(hypothetical) && typeof hypothetical.amount_paise === "number" && hypothetical.amount_paise > 0);
+    const stepsH = turn.steps.length > 0 ? turn.steps.length * 145 - 25 : 0;
+    const ansBaseH = turn.receipt?.verdict ? 260 : 190;
+    const ansTotalH = ansBaseH + (hasTry ? 115 : 0);
+    const branchH = branches.length > 0 ? branches.length * 88 - 16 : 0;
+    const turnH = Math.max(120, stepsH, ansTotalH, branchH);
+
+    const qId = `q-${turn.id}`;
+    const qY = cursorY + Math.max(0, (turnH - 110) / 2);
+    nodes.push({ id: qId, type: "question", position: { x: Q_X, y: qY }, style: { width: 280 }, data: { turn } });
+
+    const ansId = `a-${turn.id}`;
+    const ansY = cursorY + Math.max(0, (turnH - ansTotalH) / 2);
+    nodes.push({
+      id: ansId,
+      type: "answer",
+      position: { x: ANS_X, y: ansY },
+      style: { width: 420 },
+      data: { turn, hasVerdict: Boolean(turn.receipt?.verdict), onOpenChat },
+    });
+
+    const live = turnIndex === turns.length - 1 && turn.running;
+    if (turn.steps.length === 0) {
+      edges.push({
+        id: `${qId}-${ansId}`,
+        source: qId,
+        sourceHandle: "out",
+        target: ansId,
+        targetHandle: "in",
+        type: "flow",
+        data: { gradient: [COBALT, LIME], straight: true, live, directLabel: "answered from the conversation" },
+      });
+    } else {
+      const stepStartY = cursorY + Math.max(0, (turnH - stepsH) / 2);
+      turn.steps.forEach((step, index) => {
+        const stepId = `step-${turn.id}-${step.id}-${index}`;
+        nodes.push({
+          id: stepId,
+          type: "step",
+          position: { x: STEP_X, y: stepStartY + index * 145 },
+          style: { width: 300 },
+          data: { step },
+        });
+        edges.push(
+          {
+            id: `${qId}-${stepId}`,
+            source: qId,
+            sourceHandle: "out",
+            target: stepId,
+            targetHandle: "in",
+            type: "flow",
+            data: { gradient: [COBALT, CYAN], live },
+          },
+          {
+            id: `${stepId}-${ansId}`,
+            source: stepId,
+            sourceHandle: "out",
+            target: ansId,
+            targetHandle: "in",
+            type: "flow",
+            data: { gradient: [CYAN, LIME], live },
+          },
+        );
+      });
+    }
+
+    if (hasTry && turn.receipt) {
+      const tryId = `try-${turn.id}`;
+      nodes.push({
+        id: tryId,
+        type: "try",
+        position: { x: ANS_X, y: ansY + ansBaseH + 24 },
+        style: { width: 420 },
+        data: { receipt: turn.receipt, answerId: turn.answerId, onOpenChat },
+      });
+      edges.push({
+        id: `${ansId}-${tryId}`,
+        source: ansId,
+        sourceHandle: "try",
+        target: tryId,
+        targetHandle: "in",
+        type: "flow",
+        data: { straight: true, dashed: true, stroke: "rgba(255,255,255,.28)" },
+      });
+    }
+
+    branches.forEach((branch, index) => {
+      const bId = `branch-${turn.id}-${branch.key}`;
+      nodes.push({
+        id: bId,
+        type: "branch",
+        position: { x: BRANCH_X, y: ansY + index * 88 },
+        style: { width: 190 },
+        data: { branch },
+      });
+      edges.push({
+        id: `${ansId}-${bId}`,
+        source: ansId,
+        sourceHandle: "branch",
+        target: bId,
+        targetHandle: "in",
+        type: "flow",
+        data: { dashed: true, stroke: "rgba(255,255,255,.28)" },
+      });
+    });
+
+    if (turnIndex > 0) {
+      const prevQId = `q-${turns[turnIndex - 1]!.id}`;
+      edges.push({
+        id: `${prevQId}-${qId}`,
+        source: prevQId,
+        sourceHandle: "next",
+        target: qId,
+        targetHandle: "prev",
+        type: "flow",
+        data: { straight: true, dashed: true, stroke: "rgba(255,255,255,.16)" },
+      });
+    }
+
+    cursorY += turnH + 72;
+  });
+
+  return { nodes, edges };
+}
+
+function FlowCanvas({ fit, onOpenChat }: { fit: boolean; onOpenChat?: (messageId: string) => void }) {
   const messages = useAuiState((state) => state.thread.messages) as unknown as readonly Message[];
   const running = useAuiState((state) => state.thread.isRunning);
   const turns = useMemo(() => toTurns(messages, running), [messages, running]);
-  // The branch column only takes room when some answer has branches.
-  const anyBranches = turns.some(
-    (turn) => branchesOf(turn.receipt, turn.answerId, onOpenChat).length > 0,
-  );
-  const boardRef = useRef<HTMLDivElement>(null);
-  const flowRef = useRef<HTMLDivElement>(null);
-  const minimapRef = useRef<HTMLButtonElement>(null);
-  const lastKey = useRef("");
-  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const [measured, setMeasured] = useState<Measurement>(EMPTY);
-  const [view, setView] = useState({ x: 0, y: 0, w: 0, h: 0, vw: 0, vh: 0 });
+  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 860px)").matches);
+  const { fitView } = useReactFlow();
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  const readView = useCallback(() => {
-    const flow = flowRef.current;
-    const board = boardRef.current;
-    if (!flow || !board) return;
-    const flowRect = flow.getBoundingClientRect();
-    const boardRect = board.getBoundingClientRect();
-    const scale = board.offsetWidth > 0 ? boardRect.width / board.offsetWidth : 1;
-    const next = {
-      x: Math.max(0, (flowRect.left - boardRect.left) / scale),
-      y: Math.max(0, (flowRect.top - boardRect.top) / scale),
-      w: Math.min(board.offsetWidth, flowRect.width / scale),
-      h: Math.min(board.offsetHeight, flowRect.height / scale),
-      vw: flow.clientWidth,
-      vh: flow.clientHeight,
-    };
-    setView((previous) =>
-      previous.x === next.x &&
-      previous.y === next.y &&
-      previous.w === next.w &&
-      previous.h === next.h &&
-      previous.vw === next.vw &&
-      previous.vh === next.vh
-        ? previous
-        : next,
-    );
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 860px)");
+    const update = () => setCompact(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
   }, []);
 
-  useLayoutEffect(() => {
-    const board = boardRef.current;
-    if (!board) return;
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      const next = measureBoard(board, turns);
-      const key = JSON.stringify(next);
-      if (key !== lastKey.current) {
-        lastKey.current = key;
-        setMeasured(next);
-      }
-      readView();
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(update);
-    };
-    schedule();
-    const observer = new ResizeObserver(schedule);
-    observer.observe(board);
-    for (const element of board.querySelectorAll("[data-card]")) observer.observe(element);
-    window.addEventListener("resize", schedule);
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      observer.disconnect();
-      window.removeEventListener("resize", schedule);
-    };
-  }, [turns, readView]);
+  const { nodes, edges } = useMemo(() => buildGraph(turns, onOpenChat), [turns, onOpenChat]);
 
   useEffect(() => {
-    const flow = flowRef.current;
-    if (!flow) return;
-    flow.addEventListener("scroll", readView, { passive: true });
-    return () => flow.removeEventListener("scroll", readView);
-  }, [readView]);
-
-  useEffect(() => {
-    readView();
-  }, [fit, readView]);
+    if (!compact && nodes.length > 0) {
+      void fitView({ padding: 0.16, duration: reducedMotion ? 0 : 220 });
+    }
+  }, [fit, compact, nodes.length, fitView, reducedMotion]);
 
   if (!turns.length) {
     return (
@@ -898,168 +704,74 @@ export function FlowView({
     );
   }
 
-  const fitScale =
-    fit && measured.width > 0 && view.vw > 0
-      ? Math.min(1, view.vw / measured.width, view.vh / measured.height)
-      : 1;
-  const mapScale = Math.max(
-    0.0001,
-    Math.min(
-      (MAP_W - 2 * MAP_PAD) / Math.max(1, measured.width),
-      (MAP_H - 2 * MAP_PAD) / Math.max(1, measured.height),
-    ),
-  );
-  const mapX = (MAP_W - measured.width * mapScale) / 2;
-  const mapY = (MAP_H - measured.height * mapScale) / 2;
-
-  const jump = (clientX: number, clientY: number) => {
-    const minimap = minimapRef.current;
-    const flow = flowRef.current;
-    if (!minimap || !flow || measured.width === 0) return;
-    const rect = minimap.getBoundingClientRect();
-    const x = (((clientX - rect.left) / rect.width) * MAP_W - mapX) / mapScale;
-    const y = (((clientY - rect.top) / rect.height) * MAP_H - mapY) / mapScale;
-    flow.scrollTo({
-      left: Math.max(0, x - flow.clientWidth / 2),
-      top: Math.max(0, y - flow.clientHeight / 2),
-      behavior: scrollMotion(),
-    });
-  };
+  if (compact) {
+    return (
+      <div className="flow-mobile" aria-label="The agent's work, as a list">
+        {turns.map((turn) => {
+          const branches = branchesOf(turn.receipt, turn.answerId, onOpenChat);
+          return (
+            <section key={turn.id} className="flow-mobile-turn">
+              <QuestionCard turn={turn} />
+              {turn.steps.map((step) => (
+                <StepCard key={step.id} step={step} />
+              ))}
+              <AnswerCard turn={turn} onOpenChat={onOpenChat} />
+              {branches.map((branch) => (
+                <button key={branch.key} type="button" className="flow-branch" onClick={branch.run}>
+                  <small>{branch.kind}</small>
+                  <b>{branch.text}</b>
+                </button>
+              ))}
+            </section>
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
-    <div className="flow-shell">
-      <div className="flow" ref={flowRef} aria-label="The agent's work, as a graph">
-        <div
-          className={anyBranches ? "flow-board with-branches" : "flow-board"}
-          ref={boardRef}
-          style={fitScale === 1 ? undefined : { transform: `scale(${fitScale})` }}
-        >
-          <svg
-            className="flow-wires"
-            width={measured.width}
-            height={measured.height}
-            aria-hidden="true"
-          >
-            <defs>
-              {measured.wires.map((wire, index) =>
-                wire.gradient ? (
-                  <linearGradient
-                    key={wire.key}
-                    id={`${uid}-g${index}`}
-                    gradientUnits="userSpaceOnUse"
-                    x1={wire.x1}
-                    x2={wire.x2}
-                    y1={0}
-                    y2={0}
-                  >
-                    <stop offset="0" stopColor={wire.gradient[0]} />
-                    <stop offset="1" stopColor={wire.gradient[1]} />
-                  </linearGradient>
-                ) : null,
-              )}
-            </defs>
-            {measured.wires.map((wire, index) => (
-              <path
-                key={wire.key}
-                className={wire.live ? "flow-wire live" : "flow-wire"}
-                d={wire.d}
-                stroke={wire.gradient ? `url(#${uid}-g${index})` : wire.stroke ?? "transparent"}
-                strokeDasharray={wire.dash ?? undefined}
-              />
-            ))}
-            {measured.wires.flatMap((wire) =>
-              wire.ports.map((port, index) => (
-                <circle
-                  key={`${wire.key}-${index}`}
-                  className="flow-port"
-                  cx={port.x}
-                  cy={port.y}
-                  r={4.5}
-                  stroke={port.color}
-                />
-              )),
-            )}
-          </svg>
-          {measured.labels.map((label) => (
-            <span
-              key={label.key}
-              className="flow-direct"
-              style={{ left: label.x, top: label.y }}
-            >
-              answered from the conversation
-            </span>
-          ))}
-          {turns.map((turn) => (
-            <TurnRow key={turn.id} turn={turn} onOpenChat={onOpenChat} />
-          ))}
-        </div>
-      </div>
-
-      <button
-        type="button"
-        ref={minimapRef}
-        className="flow-minimap"
-        aria-label="Minimap: jump to a part of the conversation"
-        onPointerDown={(event) => jump(event.clientX, event.clientY)}
-        onPointerMove={(event) => {
-          if (event.buttons === 1) jump(event.clientX, event.clientY);
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" && event.key !== " ") return;
-          event.preventDefault();
-          const flow = flowRef.current;
-          flow?.scrollBy({ top: flow.clientHeight * 0.8, behavior: scrollMotion() });
-        }}
+    <div className="flow-shell flow-graph">
+      <ReactFlow
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={NODE_TYPES}
+        edgeTypes={EDGE_TYPES}
+        proOptions={{ hideAttribution: true }}
+        fitView
+        fitViewOptions={{ padding: 0.16 }}
+        minZoom={0.35}
+        maxZoom={1.6}
+        nodesDraggable={false}
+        nodesConnectable={false}
+        elementsSelectable={false}
+        panOnScroll
+        zoomOnPinch
+        aria-label="The agent's work, as a graph"
       >
-        <svg width={MAP_W} height={MAP_H} viewBox={`0 0 ${MAP_W} ${MAP_H}`} aria-hidden="true">
-          {measured.boxes.map((box, index) => {
-            const x = mapX + box.x * mapScale;
-            const y = mapY + box.y * mapScale;
-            const width = Math.max(2, box.w * mapScale);
-            const height = Math.max(2, box.h * mapScale);
-            if (box.kind === "branch") {
-              return (
-                <rect
-                  key={index}
-                  x={x}
-                  y={y}
-                  width={width}
-                  height={height}
-                  rx={2}
-                  fill="none"
-                  stroke="rgba(255,255,255,.35)"
-                  strokeWidth={0.75}
-                />
-              );
-            }
-            const fill =
-              box.kind === "q" ? COBALT : box.kind === "verdict" ? LIME : "var(--surface-3)";
-            return (
-              <rect
-                key={index}
-                x={x}
-                y={y}
-                width={width}
-                height={height}
-                rx={2}
-                fill={fill}
-                opacity={box.kind === "a" ? 0.55 : 1}
-              />
-            );
-          })}
-          {view.w > 0 && (
-            <rect
-              x={mapX + view.x * mapScale}
-              y={mapY + view.y * mapScale}
-              width={Math.max(4, view.w * mapScale)}
-              height={Math.max(4, view.h * mapScale)}
-              fill="none"
-              stroke="rgba(255,255,255,.5)"
-              strokeWidth={1.5}
-            />
-          )}
-        </svg>
-      </button>
+        <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="rgba(255, 255, 255, 0.08)" />
+        <Controls showInteractive={false} />
+        <MiniMap
+          className="flow-minimap"
+          pannable
+          zoomable
+          maskColor="rgba(14, 15, 12, 0.68)"
+          nodeColor={(node) => {
+            if (node.type === "question") return COBALT;
+            if (node.type === "answer" && (node.data as AnswerNodeData).hasVerdict) return LIME;
+            if (node.type === "branch") return "transparent";
+            return "#282b23";
+          }}
+          nodeStrokeColor={(node) => (node.type === "branch" ? "rgba(255,255,255,0.35)" : "transparent")}
+        />
+      </ReactFlow>
     </div>
+  );
+}
+
+export function FlowView({ fit = false, onOpenChat }: { fit?: boolean; onOpenChat?: (messageId: string) => void }) {
+  return (
+    <ReactFlowProvider>
+      <FlowCanvas fit={fit} onOpenChat={onOpenChat} />
+    </ReactFlowProvider>
   );
 }

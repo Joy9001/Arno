@@ -15,7 +15,7 @@ import { Reasoning } from "@/components/reasoning.aui";
 import { ToolFallback } from "@/components/tool-fallback.aui";
 import { Sources } from "@/components/ai-elements/sources";
 import { toolLabel } from "@/chat/tool-copy";
-import { hasToolWidget } from "@/chat/widgets/results";
+import { hasStandaloneWidget } from "@/chat/widgets/results";
 import {
   ActionBarPrimitive,
   AuiIf,
@@ -85,10 +85,7 @@ export const classifyParts = (
   parts.forEach((part, index) => {
     if (part.type === "tool-call") {
       if (isAttentionTool(part)) attention.push(index);
-      else if (
-        (part.toolName === "run_query" || part.toolName === "run_python") &&
-        hasToolWidget(part.toolName, part.result)
-      )
+      else if (hasStandaloneWidget(part.toolName, part.result))
         visible.push(index);
       else activity.push(index);
     } else if (part.type === "reasoning") {
@@ -184,7 +181,7 @@ const RunActivityGroup: FC<{
           id: `part-${index}`,
           kind: "commentary",
           label: "Thinking…",
-          content,
+          content: <div className="text-xs leading-relaxed text-[var(--sub)]">{content}</div>,
         },
       ];
     }

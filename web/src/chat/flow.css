@@ -1,47 +1,45 @@
-/* Flow mode: the conversation as the agent's work, on a dotted canvas. */
+/* Flow mode: React Flow canvas styled in Arno's living-agent tokens. */
 
 .flow-shell {
   position: relative;
-  /* The board lays out by the room Flow has, not the window: a canvas beside it narrows it. */
-  container: flow / inline-size;
-  display: flex;
   flex: 1;
-  min-height: 0;
+  min-height: 400px;
   min-width: 0;
+  background: var(--bg);
 }
 
-.flow {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  background: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1.2px) 0 0 / 22px 22px;
+.flow-graph .react-flow__node {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: left;
+  cursor: default;
 }
 
-.flow-board {
+.flow-node-box {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 64px;
-  /* Fills the view so the columns shrink to fit; below the columns' minimums it scrolls. */
   width: 100%;
-  min-width: min-content;
-  padding: 32px clamp(20px, 3vw, 40px);
-  transform-origin: 0 0;
 }
 
-.flow-wires {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 0;
+.flow-handle {
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--cyan);
+  background: var(--bg);
+}
+
+.flow-handle-cobalt { border-color: var(--you); }
+.flow-handle-cyan { border-color: var(--cyan); }
+.flow-handle-lime { border-color: var(--lime); }
+
+.flow-handle-subtle {
+  width: 6px;
+  height: 6px;
+  border: 0;
+  background: transparent;
+  opacity: 0;
   pointer-events: none;
-}
-
-.flow-wire {
-  fill: none;
-  stroke-width: 2;
-  stroke-linecap: round;
 }
 
 .flow-wire.live {
@@ -49,15 +47,8 @@
   animation: flow-dash 0.9s linear infinite;
 }
 
-.flow-port {
-  fill: var(--bg);
-  stroke-width: 2;
-}
-
 @keyframes flow-dash {
-  to {
-    stroke-dashoffset: -14;
-  }
+  to { stroke-dashoffset: -14; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -67,27 +58,8 @@
   }
 }
 
-.flow-turn {
-  position: relative;
-  display: grid;
-  /* Columns shrink with the window so a chat list beside the board never cuts the answers off. */
-  grid-template-columns: minmax(200px, 300px) minmax(220px, 320px) minmax(280px, 480px);
-  column-gap: clamp(36px, 4vw, 70px);
-  align-items: start;
-}
-
-.flow-board.with-branches .flow-turn {
-  grid-template-columns:
-    minmax(200px, 300px) minmax(220px, 320px) minmax(280px, 480px) minmax(150px, 190px);
-}
-
-.flow-turn > * {
-  min-width: 0;
-}
-
-/* The question: the user's own words, in the brand blue. */
+/* The question: the user's own words, in brand cobalt. */
 .flow-q {
-  align-self: center;
   padding: 14px 18px 16px;
   border-radius: 20px;
   background: var(--you);
@@ -99,7 +71,7 @@
   display: block;
   font-size: 12px;
   font-weight: 700;
-  opacity: 0.75;
+  opacity: 0.78;
 }
 
 .flow-q p {
@@ -120,28 +92,7 @@
   font-size: 12px;
   font-weight: 700;
   opacity: 0.85;
-  min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.flow-steps {
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 40px;
-}
-
-.flow-answers {
-  display: flex;
-  flex-direction: column;
-  gap: 32px;
-}
-
-.flow-branches {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
 }
 
 /* A step: one tool the agent ran, titled by what it did, with what it found. */
@@ -172,13 +123,8 @@
   box-shadow: 0 0 0 4px rgba(212, 255, 58, 0.15);
 }
 
-.flow-step.warn .flow-dot {
-  background: var(--orange);
-}
-
-.flow-try .flow-dot {
-  background: var(--cyan);
-}
+.flow-step.warn .flow-dot { background: var(--orange); }
+.flow-try .flow-dot { background: var(--cyan); }
 
 .flow-step-title {
   font-size: 14.5px;
@@ -204,14 +150,8 @@
   font-size: 13px;
 }
 
-.flow-step-dl > div {
-  display: contents;
-}
-
-.flow-step-dl dt {
-  color: var(--sub);
-  font-weight: 600;
-}
+.flow-step-dl > div { display: contents; }
+.flow-step-dl dt { color: var(--sub); font-weight: 600; }
 
 .flow-step-dl dd {
   margin: 0;
@@ -221,20 +161,9 @@
   overflow-wrap: anywhere;
 }
 
-.flow-step-dl dd.warn {
-  color: var(--orange);
-}
+.flow-step-dl dd.warn { color: var(--orange); }
 
-.flow-step-action {
-  margin-top: 10px;
-}
-
-.flow-step-action .pill-button {
-  padding: 6px 12px;
-  font-size: 12.5px;
-}
-
-/* The answer: what the agent said, or the engine's verdict at full volume. */
+/* The answer: what the agent said, or the engine's verdict on lime. */
 .flow-a {
   padding: 14px 18px 16px;
   border-radius: 20px;
@@ -268,9 +197,7 @@
   -webkit-line-clamp: 4;
 }
 
-.flow-a-body b {
-  color: var(--text);
-}
+.flow-a-body b { color: var(--text); }
 
 .flow-a-more {
   margin-top: 10px;
@@ -282,15 +209,19 @@
   cursor: pointer;
 }
 
+.flow-a-more:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
 .flow-a.verdict {
   background: var(--lime);
   color: #111;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
 }
 
-.flow-a.verdict .flow-a-head {
-  color: rgba(17, 18, 9, 0.7);
-}
+.flow-a.verdict .flow-a-head { color: rgba(17, 18, 9, 0.72); }
 
 .flow-a-verdict {
   display: block;
@@ -301,14 +232,8 @@
   line-height: 1;
 }
 
-.flow-a.verdict .flow-a-body {
-  color: #1b1d12;
-  font-weight: 600;
-}
-
-.flow-a.verdict .flow-a-more {
-  color: #111;
-}
+.flow-a.verdict .flow-a-body { color: #1b1d12; font-weight: 600; }
+.flow-a.verdict .flow-a-more { color: #111; }
 
 .flow-a-facts {
   display: flex;
@@ -318,7 +243,7 @@
 
 .flow-a-facts small {
   display: block;
-  color: rgba(17, 18, 9, 0.65);
+  color: rgba(17, 18, 9, 0.68);
   font-size: 12px;
   font-weight: 700;
 }
@@ -330,14 +255,15 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Branches: the answer's own alternatives, each a question you can send. */
+/* Branches: dashed alternatives. */
 .flow-branch {
+  width: 100%;
   padding: 11px 14px;
   border: 0;
   border-radius: 16px;
   outline: 1.5px dashed rgba(255, 255, 255, 0.22);
   outline-offset: -1.5px;
-  background: rgba(14, 15, 12, 0.7);
+  background: rgba(14, 15, 12, 0.78);
   color: var(--text);
   font: inherit;
   text-align: left;
@@ -351,10 +277,7 @@
   font-weight: 700;
 }
 
-.flow-branch:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
-}
+.flow-branch:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 
 .flow-branch b {
   display: block;
@@ -364,12 +287,8 @@
   letter-spacing: -0.01em;
 }
 
-/* Try another price: the short path into the planner. */
-.flow-try-note {
-  margin: 0 0 0 auto;
-  padding: 0;
-  background: none;
-}
+/* Try another price slider */
+.flow-try-note { margin: 0 0 0 auto; padding: 0; background: none; }
 
 .flow-try-row {
   display: flex;
@@ -380,10 +299,7 @@
   font-weight: 700;
 }
 
-.flow-try-value {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
+.flow-try-value { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .flow-range {
   flex: 1;
@@ -416,15 +332,11 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
 
-.flow-range:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 4px;
-}
+.flow-range:focus-visible { outline: 2px solid var(--text); outline-offset: 4px; }
 
-/* A turn that used no tools: one straight wire, labelled. */
+/* Direct 0-tool wire pill */
 .flow-direct {
   position: absolute;
-  z-index: 1;
   padding: 2px 8px;
   border-radius: 99px;
   background: var(--bg);
@@ -432,45 +344,40 @@
   color: var(--sub);
   font: 500 11.5px/1.4 var(--mono);
   white-space: nowrap;
-  transform: translate(-50%, -50%);
+  pointer-events: none;
 }
 
-.flow-minimap {
-  position: absolute;
-  right: 20px;
-  bottom: 22px;
-  z-index: 3;
+/* React Flow Controls & MiniMap themed in Arno tokens */
+.flow-graph .react-flow__controls {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.flow-graph .react-flow__controls-button {
+  background: var(--surface);
+  color: var(--text);
+  fill: currentColor;
+  border-bottom: 1px solid var(--line);
+}
+
+.flow-graph .react-flow__controls-button:hover { background: var(--surface-2); }
+
+.flow-graph .react-flow__minimap.flow-minimap {
   width: 150px;
   height: 92px;
-  padding: 0;
-  border: 0;
   border-radius: 14px;
   background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
-  cursor: pointer;
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
 }
 
-.flow-minimap:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
-}
-
-/* The header's fit control, sized with the view toggle. */
-.view-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.pill-button.flow-fit {
-  padding: 6px 10px;
-  background: var(--surface);
-}
-
-.pill-button.flow-fit[aria-pressed="true"] {
-  background: var(--text);
-  color: #111;
-}
+/* Header view controls */
+.view-controls { display: flex; align-items: center; gap: 8px; }
+.pill-button.flow-fit { padding: 6px 10px; background: var(--surface); }
+.pill-button.flow-fit[aria-pressed="true"] { background: var(--text); color: #111; }
 
 .flow-empty {
   display: flex;
@@ -482,63 +389,34 @@
   color: var(--sub);
 }
 
-@container flow (max-width: 860px) {
-  .flow {
-    background: none;
-  }
-
-  .flow-wires,
-  .flow-direct,
-  .flow-minimap {
-    display: none;
-  }
-
-  .flow-board {
-    display: block;
-    width: auto;
-    min-width: 0;
-    padding: 20px 16px 40px;
-  }
-
-  .flow-turn {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding-left: 18px;
-  }
-
-  .flow-turn::before {
-    content: "";
-    position: absolute;
-    top: 6px;
-    bottom: 6px;
-    left: 0;
-    width: 2px;
-    border-radius: 2px;
-    background: linear-gradient(var(--you), var(--lime));
-  }
-
-  .flow-turn + .flow-turn {
-    margin-top: 28px;
-  }
-
-  .flow-q {
-    align-self: stretch;
-  }
-
-  .flow-steps,
-  .flow-answers {
-    gap: 12px;
-  }
-
-  .flow-branches {
-    gap: 12px;
-  }
+/* Mobile stacked spine */
+.flow-mobile {
+  flex: 1;
+  overflow: auto;
+  padding: 20px 16px 40px;
 }
 
-/* The Fit button sits in the header, outside the container, so it keeps a window rule. */
+.flow-mobile-turn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-left: 18px;
+}
+
+.flow-mobile-turn::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: linear-gradient(var(--you), var(--lime));
+}
+
+.flow-mobile-turn + .flow-mobile-turn { margin-top: 28px; }
+
 @media (max-width: 900px) {
-  .pill-button.flow-fit {
-    display: none;
-  }
+  .pill-button.flow-fit { display: none; }
 }
