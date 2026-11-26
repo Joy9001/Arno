@@ -70,6 +70,21 @@ export const TOOL_COPY: Record<string, ToolCopy> = {
     running: "Logging the movement…",
     done: "Logged the movement.",
   },
+  record_movements: {
+    label: "Logging movements",
+    running: "Logging movements…",
+    done: "Logged the movements.",
+  },
+  run_python: {
+    label: "Running a calculation",
+    running: "Running a Python calculation…",
+    done: "Finished the calculation.",
+  },
+  web_search: {
+    label: "Searching the web",
+    running: "Searching the web…",
+    done: "Searched the web.",
+  },
   correct_movement: {
     label: "Fixing a movement",
     running: "Fixing the movement…",

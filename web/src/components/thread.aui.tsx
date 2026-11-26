@@ -5,9 +5,17 @@
 import { ThreadFollowupSuggestions } from "@/components/follow-up-suggestions.aui";
 import { Image } from "@/components/image";
 import { MarkdownText } from "@/components/markdown-text";
+import {
+  RunActivity,
+  type RunActivityEntry,
+  type RunActivityStatus,
+} from "@/components/assistant-ui/elements/run-activity";
+import { formatElapsed, useTaskElapsed } from "@/components/assistant-ui/utils/task";
 import { Reasoning } from "@/components/reasoning.aui";
 import { ToolFallback } from "@/components/tool-fallback.aui";
 import { Sources } from "@/components/ai-elements/sources";
+import { toolLabel } from "@/chat/tool-copy";
+import { hasToolWidget } from "@/chat/widgets/results";
 import {
   ActionBarPrimitive,
   AuiIf,
@@ -16,12 +24,205 @@ import {
   MessagePrimitive,
   ThreadPrimitive,
   useAuiState,
+  useScrollLock,
   type AssistantState,
   type FileMessagePartComponent,
+  type MessageStatus,
+  type PartState,
   type ToolCallMessagePartComponent,
 } from "@assistant-ui/react";
 import { ArrowUp, Copy, Mic, Play, Square } from "lucide-react";
-import { createContext, useContext, type ComponentType } from "react";
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type FC,
+  type ReactNode,
+} from "react";
+
+const isPendingApproval = (part: PartState): boolean =>
+  part.type === "tool-call" &&
+  part.approval !== undefined &&
+  part.approval.approved === undefined &&
+  part.approval.resolution === undefined &&
+  part.approval.isAutomatic !== true;
+
+/** A decision, an interruption, or a broken step stays visible instead of folding into the run row. */
+const isAttentionTool = (part: PartState): boolean =>
+  part.type === "tool-call" &&
+  (part.status.type === "requires-action" ||
+    part.status.type === "incomplete" ||
+    part.isError === true ||
+    isPendingApproval(part) ||
+    part.interrupt !== undefined);
+
+/**
+ * The answer is the text after the run's last tool call: a run ends only on a model reply with no
+ * tool calls, so that text is the final reply. Reasoning in the same reply folds into the run row;
+ * it never moves the boundary.
+ */
+export const runActivityStartsAt = (parts: readonly PartState[]): number =>
+  parts.reduce(
+    (last, part, index) => (part.type === "tool-call" ? index : last),
+    -1,
+  );
+
+/**
+ * Where each part of a run goes: commentary, reasoning, and routine tools fold into the one
+ * disclosure; a decision or broken step stays in `attention`; and the answer, grounded widgets,
+ * and data cards stay visible below.
+ */
+export const classifyParts = (
+  parts: readonly PartState[],
+  answerFrom: number,
+) => {
+  const activity: number[] = [];
+  const attention: number[] = [];
+  const visible: number[] = [];
+  parts.forEach((part, index) => {
+    if (part.type === "tool-call") {
+      if (isAttentionTool(part)) attention.push(index);
+      else if (
+        (part.toolName === "run_query" || part.toolName === "run_python") &&
+        hasToolWidget(part.toolName, part.result)
+      )
+        visible.push(index);
+      else activity.push(index);
+    } else if (part.type === "reasoning") {
+      activity.push(index);
+    } else if (part.type === "text" && index < answerFrom) {
+      activity.push(index);
+    } else {
+      visible.push(index);
+    }
+  });
+  return { activity, attention, visible };
+};
+
+type RunTiming = { startedAt: number; completedAt?: number };
+
+const activityStatus = (status: MessageStatus): RunActivityStatus => {
+  if (status.type !== "incomplete") return status.type;
+  if (status.reason === "cancelled" || status.reason === "error") {
+    return status.reason;
+  }
+  return "incomplete";
+};
+
+const STATUS_LABELS: Record<RunActivityStatus, string> = {
+  running: "Working",
+  "requires-action": "Needs your input",
+  complete: "Completed",
+  cancelled: "Stopped",
+  incomplete: "Incomplete",
+  error: "Failed",
+};
+
+const TIMED_LABELS: Partial<Record<RunActivityStatus, string>> = {
+  complete: "Worked for",
+  cancelled: "Stopped after",
+  error: "Failed after",
+};
+
+const firstLine = (text: string): string => {
+  const line = text.trim().split("\n")[0]?.trim() ?? "";
+  return line.length > 80 ? `${line.slice(0, 77)}…` : line;
+};
+
+const RunDuration: FC<{ timing: RunTiming | undefined; running: boolean }> = ({
+  timing,
+  running,
+}) => {
+  const elapsed = useTaskElapsed(timing, running);
+  return elapsed === undefined ? null : <>{formatElapsed(elapsed)}</>;
+};
+
+const RunActivityGroup: FC<{
+  indices: readonly number[];
+  parts: readonly PartState[];
+  components: MessagePrimitive.Parts.Props["components"];
+  status: RunActivityStatus;
+  timing: RunTiming | undefined;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  attention?: ReactNode;
+  children?: ReactNode;
+}> = ({
+  indices,
+  parts,
+  components,
+  status,
+  timing,
+  open,
+  onOpenChange,
+  attention,
+  children,
+}) => {
+  const timed = status === "running" || timing?.completedAt !== undefined;
+  const entries = indices.flatMap((index): RunActivityEntry[] => {
+    const part = parts[index];
+    if (part === undefined) return [];
+    const content = (
+      <MessagePrimitive.PartByIndex index={index} components={components} />
+    );
+    if (part.type === "tool-call") {
+      return [
+        {
+          id: `tool-${part.toolCallId}`,
+          kind: "tool",
+          label: toolLabel(part.toolName),
+          content,
+        },
+      ];
+    }
+    if (part.type === "reasoning") {
+      return [
+        {
+          id: `part-${index}`,
+          kind: "commentary",
+          label: "Thinking…",
+          content,
+        },
+      ];
+    }
+    if (part.type === "text") {
+      return [
+        {
+          id: `part-${index}`,
+          kind: "commentary",
+          label: firstLine(part.text),
+          content,
+        },
+      ];
+    }
+    return [];
+  });
+
+  return (
+    <RunActivity
+      status={status}
+      statusLabel={
+        timed
+          ? (TIMED_LABELS[status] ?? STATUS_LABELS[status])
+          : STATUS_LABELS[status]
+      }
+      durationLabel={
+        timed ? (
+          <RunDuration timing={timing} running={status === "running"} />
+        ) : undefined
+      }
+      entries={entries}
+      open={open}
+      onOpenChange={onOpenChange}
+      attention={attention}
+    >
+      {children}
+    </RunActivity>
+  );
+};
 
 export type ThreadComponents = {
   AssistantMessage?: ComponentType;
@@ -174,6 +375,60 @@ function AssistantMessage() {
   const id = useAuiState(
     (s) => s.message.metadata.custom?.server_id as string | undefined,
   );
+  const messageParts = useAuiState((s) => s.message.parts);
+  const messageStatus = useAuiState((s) => s.message.status);
+  const messageTiming = useAuiState((s) => s.message.metadata.timing);
+  const recordedStatus = useAuiState(
+    (s) => s.message.metadata.custom?.runStatus as RunActivityStatus | undefined,
+  );
+  const createdAt = useAuiState((s) => s.message.createdAt);
+  const [runOpen, setRunOpen] = useState(false);
+  const runRef = useRef<HTMLDivElement>(null);
+  const lockScroll = useScrollLock(runRef, 200);
+
+  const answerFrom = useMemo(
+    () => runActivityStartsAt(messageParts),
+    [messageParts],
+  );
+  const { activity, attention, visible } = useMemo(
+    () => classifyParts(messageParts, answerFrom),
+    [messageParts, answerFrom],
+  );
+  const savedTiming = useMemo<RunTiming | undefined>(() => {
+    if (
+      messageTiming === undefined ||
+      !Number.isFinite(messageTiming.streamStartTime)
+    ) {
+      return undefined;
+    }
+    return {
+      startedAt: messageTiming.streamStartTime,
+      ...(messageTiming.totalStreamTime !== undefined && {
+        completedAt:
+          messageTiming.streamStartTime + messageTiming.totalStreamTime,
+      }),
+    };
+  }, [messageTiming]);
+  const createdTiming = useMemo<RunTiming | undefined>(() => {
+    const startedAt = createdAt instanceof Date ? createdAt.getTime() : Number.NaN;
+    return Number.isFinite(startedAt) ? { startedAt } : undefined;
+  }, [createdAt]);
+  const liveStatus = messageStatus ? activityStatus(messageStatus) : undefined;
+  // A live decision or a running clock outranks the saved ending; a saved
+  // cancellation or failure outranks the runtime's generic "complete".
+  const status =
+    liveStatus === "running" || liveStatus === "requires-action"
+      ? liveStatus
+      : (recordedStatus ?? liveStatus ?? "complete");
+  const components = useMemo<MessagePrimitive.Parts.Props["components"]>(
+    () => ({
+      Text: MarkdownText,
+      Reasoning,
+      tools: { Fallback: Tool },
+    }),
+    [Tool],
+  );
+
   return (
     <MessagePrimitive.Root
       id={id ? `message-${id}` : undefined}
@@ -181,14 +436,46 @@ function AssistantMessage() {
       data-role="assistant"
       className="scroll-mt-24 px-2"
     >
-      <div className="aui-assistant-message-content">
-        <MessagePrimitive.Parts
-          components={{
-            Text: MarkdownText,
-            Reasoning,
-            tools: { Fallback: Tool },
-          }}
-        />
+      <div ref={runRef} className="aui-assistant-message-content">
+        {(() => {
+          const byIndex = (indices: readonly number[]) =>
+            indices.map((index) => (
+              <MessagePrimitive.PartByIndex
+                key={index}
+                index={index}
+                components={components}
+              />
+            ));
+          const shown = byIndex(visible);
+          const waiting = attention.length > 0 ? byIndex(attention) : undefined;
+          if (activity.length === 0) {
+            return (
+              <>
+                {waiting}
+                {shown}
+              </>
+            );
+          }
+          return (
+            <RunActivityGroup
+              indices={activity}
+              parts={messageParts}
+              components={components}
+              status={status}
+              timing={savedTiming ?? createdTiming}
+              open={runOpen}
+              onOpenChange={(nextOpen) => {
+                lockScroll();
+                setRunOpen(nextOpen);
+              }}
+              attention={waiting}
+            >
+              {shown.length > 0 ? (
+                <div className="flex flex-col gap-3">{shown}</div>
+              ) : null}
+            </RunActivityGroup>
+          );
+        })()}
         <Sources />
         <MessagePrimitive.Error>
           <ErrorPrimitive.Root role="alert">
