@@ -23,35 +23,33 @@ colors:
 typography:
   display:
     fontFamily: '"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif'
-    fontSize: "58px"
+    fontSize: "clamp(56px, 7vw, 104px)"
     fontWeight: 800
-    lineHeight: 1.05
-    letterSpacing: "-0.04em"
+    lineHeight: 0.9
+    letterSpacing: "-0.065em"
   headline:
     fontFamily: '"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif'
-    fontSize: "28px"
+    fontSize: "32px"
     fontWeight: 800
-    lineHeight: 1.15
-    letterSpacing: "-0.03em"
+    letterSpacing: "-0.04em"
+  title:
+    fontFamily: '"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif'
+    fontSize: "clamp(28px, 3vw, 40px)"
+    fontWeight: 800
+    lineHeight: 1.1
+    letterSpacing: "-0.035em"
   body:
     fontFamily: '"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif'
     fontSize: "15px"
     fontWeight: 400
     lineHeight: 1.45
-  label:
-    fontFamily: '"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif'
-    fontSize: "12px"
-    fontWeight: 500
-    lineHeight: 1.45
   mono:
     fontFamily: '"JetBrains Mono", "Bricolage Grotesque", ui-monospace, monospace'
-    fontSize: "12px"
-    fontWeight: 500
-    lineHeight: 1.45
 rounded:
   control: "14px"
-  card: "24px"
-  tile: "28px"
+  card: "18px"
+  tile: "24px"
+  large: "28px"
   goal: "30px"
   pill: "999px"
 spacing:
@@ -65,20 +63,21 @@ components:
   button-primary:
     backgroundColor: "{colors.action-lime}"
     textColor: "{colors.lime-ink}"
-    rounded: "{rounded.pill}"
-    padding: "8px 15px"
+    rounded: "{rounded.control}"
+    padding: "9px 16px"
   button-primary-hover:
     backgroundColor: "{colors.action-hover}"
-  button-secondary:
-    backgroundColor: "{colors.surface-raised}"
+  button-ghost:
+    backgroundColor: "rgba(118, 118, 128, 0.16)"
     textColor: "{colors.ink}"
-    rounded: "{rounded.pill}"
-    padding: "8px 15px"
+    rounded: "{rounded.control}"
   card:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
+    rounded: "{rounded.card}"
+    padding: "30px"
+  tile:
     rounded: "{rounded.tile}"
-    padding: "24px"
   input:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
@@ -94,132 +93,176 @@ components:
 
 ## Overview
 
-**Creative North Star: "The living agent"**
+**Creative North Star: "The living agent."** The agent is the product, and money is what it works
+on. An iridescent orb, a generous composer, confident type, and computed verdicts give the agent
+its presence. A dark olive ground holds an expressive interface that stays exact about financial
+evidence. This file records the reusable visual system as built. Page structure and routes live in
+[`docs/arno/specs/web-interface.md`](docs/arno/specs/web-interface.md).
 
-The agent is the product; money is what it works on. An iridescent orb, a generous composer,
-confident typography, and computed verdicts give the agent a recognizable presence. The dark
-olive ground holds a layered, expressive interface that stays precise about financial evidence.
-
-The November 8 direction replaces the earlier Quiet Ledger system. The built source is in
-`web/src/styles.css`, `shell.css`, `aui.css`, and the panel stylesheets. The surface brief owns
-composition; this file records the reusable visual system.
-
-**Key Characteristics:**
-
-- Near-black olive ground and three tonal surfaces.
+- A near-black olive ground with three tonal surfaces.
 - Self-hosted Bricolage Grotesque, with JetBrains Mono for identifiers and measurements.
-- Lime actions and verdicts, cobalt user messages, mesh figures, and one iridescent orb.
-- Large rounded objects with readable evidence and explicit unknown states.
-- Conversation remains mounted while the user explores their money.
+- Lime for actions and verdicts, cobalt for the user's messages, a mesh for lead figures, and one
+  iridescent orb.
+- Large rounded objects, readable evidence, and explicit unknown states.
+- The conversation stays mounted while you explore your money.
+
+### Where styles live
+
+Styling is hand-written CSS in eight files under `web/src/`. Each owns an area:
+
+- `styles.css`: tokens and base elements.
+- `shell.css`: the rail, tab bar, page frames, Ask, and recaps.
+- `aui.css`: the chat thread.
+- `chat/flow.css`: Flow View.
+- `chat/first-run.css`: first-run setup.
+- `panels/Activity.css`, `panels/MoneyViews.css`, and `panels/Settings.css`: those panels.
+
+Tokens are the `:root` custom properties in `styles.css`. Tailwind 4 supplies its theme and
+utilities, without preflight, only for the shadcn and assistant-ui components in
+`web/src/components/`. Their tokens sit in a second `:root` in `aui.css`.
+
+**Add a style to the stylesheet that owns its area, and use tokens.** Don't add a stylesheet, a
+token set, inline hex colors, or a styling library; a new stylesheet goes through the weight rule
+in `AGENTS.md`.
+
+Build from what's installed:
+
+- `radix-ui` for dialogs, tabs, hover cards, and confirms.
+- `lucide-react` for icons, `recharts` for charts, and `motion` for animation.
+- `@xyflow/react` for Flow.
+- `@assistant-ui/*` for the chat runtime and tool UI.
+- shadcn's `components/ui/` for primitives, and `components/ai-elements/` for citations.
 
 ## Colors
 
-Lime carries the agent's action; cobalt carries the user's voice. Teal connects them in the
-headline mesh. Positive, due, warning, and negative states keep their own semantic colors.
+Lime carries the agent's action, and cobalt carries the user's voice. Teal joins them in the mesh.
+Positive, due, warning, and negative keep their own semantic colors.
 
-The `--mesh` radial gradient moves through lime, soft green, teal, and cobalt. It appears on the
-lead summary card and receivables; those surfaces use dark text. The `--iris` conic gradient is
-the orb's material. Neither gradient encodes a financial probability.
+| Design token | CSS variable | | Design token | CSS variable |
+|---|---|---|---|---|
+| ground | `--bg` | | action-lime | `--lime` |
+| surface | `--surface` | | action-hover | `--lime-hover` |
+| surface-raised | `--surface-2` | | lime-ink | `--lime-ink` |
+| surface-high | `--surface-3` | | user-cobalt | `--you` |
+| hairline | `--line` | | teal | `--cyan` |
+| ink | `--text` | | positive | `--green` |
+| ink-secondary | `--sub` | | warning | `--orange` |
+| ink-tertiary | `--ter` | | due / sun / negative | `--due` / `--sun` / `--red` |
 
-**The two voices rule.** Primary actions use lime with dark ink; user message bubbles use cobalt
-with white text. Blue-looking compatibility variables such as `--blue` resolve to lime.
+The radial gradient `--mesh` runs through lime, soft green, teal, and cobalt. It fills lead
+summary cells, the cash tile, and receivables, all with dark text. The conic gradient `--iris` is
+the orb's material. Neither gradient encodes a probability. `--blue` and `--blue-hover` are
+compatibility names that resolve to lime.
 
-**The evidence rule.** Color can emphasize a result, but its amount, direction, date, and uncertainty
-must remain readable in text. Cash on hand never means money free to spend.
+- **The two-voices rule.** Primary actions use lime with dark ink. User message bubbles use cobalt
+  with white text.
+- **The evidence rule.** Color can emphasize a result, but its amount, direction, date, and
+  uncertainty stay readable as text. Cash on hand never means money that's free to spend.
 
 ## Typography
 
-Bricolage Grotesque supplies the interface, including large figures. Its heavy weights and tight
-tracking give answers their presence. JetBrains Mono is for serials, dates in dense lists, code,
-and machine text; Bricolage is its rupee-glyph fallback. Fonts ship locally under `public/fonts`.
+Bricolage Grotesque sets the whole interface, large figures included. Its heavy weights and tight
+tracking give answers their presence. JetBrains Mono is for serials, dense dates, code, and
+machine text, with Bricolage as its rupee-glyph fallback. Both fonts ship from `web/public/fonts`.
 
-The Ask greeting reaches display size, area headings use 28–32px, tile titles use 23–26px, and
-body copy is 15px. Canvas conclusions can reach 80px. Amounts use tabular numerals and Indian
-grouping; long names wrap. Body explanations stay near 65–75 characters per line.
-
-**The type floor rule.** Use weight and size to create hierarchy. Keep new tracking at or above
--0.04em; smaller legacy label styles are not a template for future body text.
+- The recap figure is the display size, and Ask's title follows the `title` token.
+- Area headings are 32px, and body copy is 15px.
+- Amounts use tabular numerals and Indian grouping. Long names wrap, and explanations stay near
+  65–75 characters per line.
+- Create hierarchy with weight and size. Keep tracking at -0.04em or looser. The recap figure
+  (-0.065em) is the only exception, and older tight labels aren't a template.
 
 ## Layout
 
-An 84px icon rail frames desktop content. Six destinations share the frame: Ask, Chats, Money,
-Activity, Recaps, and Settings. Data pages use 32px gutters and their own scroll container.
-Area headings and pill tabs stay visible while their content scrolls.
+An 84px icon rail frames the desktop. It holds six destinations: Ask, Chats, Money, Activity,
+Recaps, and Settings.
 
-Chats pairs a conversation list with the open thread. Results and source previews sit beside
-the claims they support. Flow uses the thread's space for an interactive graph. At 900px and
-below, the rail gives way to a five-item bottom bar, and page gutters become 16px. Phone content
-reserves the bar's height and safe area. Wide tables scroll inside their region.
+- Money's tabs are Timeline, Accounts, Schedules, Goals, and People.
+- Activity's tabs are Ledger, Imports, and Inbox.
+- Data pages use 32px gutters and scroll in their own container. Area headings and pill tabs stay
+  in view while the content scrolls.
+- At 900px and below, the rail becomes a bottom tab bar: Ask, Money, Activity, Recaps, and
+  Settings. Chats opens from the thread's history.
+- Phone layouts use 16px gutters, reserve the bar's height and safe area, and stack their content.
+  Wide tables scroll inside their own region.
 
-Spacing follows 4 / 8 / 12 / 16 / 24 / 32px steps. Tile gaps are 16px; sections have more space
-above their heading than below it. Account grids retain object-sized columns with sparse data.
-Goal tiles and People groups adapt to their content; phone layouts stack.
+Spacing follows 4, 8, 12, 16, 24, and 32px steps. Tiles sit 16px apart, and a section has more
+space above its heading than below it.
 
 ## Elevation & Depth
 
-Tonal surfaces provide most separation. Hairlines divide rows, table sections, and the rail.
-Shadows lift the composer, dialogs, and sheets. The orb has its own bounded glow; keep it tied to
-agent presence rather than adding unrelated halos to controls.
+Tonal surfaces do most of the separating, and hairlines divide rows, table sections, and the rail.
+Shadows lift only the composer, dialogs, and sheets. The orb's glow belongs to the orb, so don't
+add halos to controls.
 
-Hover and focus respond quickly. The orb spins and breathes when the agent is present or working;
-the thinking state runs faster. Reduced motion stops the orb and removes arrival transitions.
-Selection, caret, scrollbars, and focus rings derive from the same palette.
+Hover and focus respond quickly. Selection, the caret, scrollbars, and focus rings all come from
+the same palette.
 
 ## Shapes
 
-Cards use 20–30px corners, goal tiles use 30px, and primary controls are pills. Small fields use
-14px corners. The cobalt user bubble has a tighter lower corner. Lucide supplies functional
-icons, while SVG geometry draws rings, timelines, and charts.
+- **Controls:** default buttons and fields use 14px corners (`--radius-sm`).
+- **Pills (99–999px):** tabs, view toggles, chips, citations, badges, Ask links, and
+  `.pill-button`.
+- **Cards:** `.card` uses 18px.
+- **Tiles:** tiles, movements, chat cards, and inbox items use `--radius` (24px).
+- **Large surfaces:** the timeline, stories, people tiles, and upload surfaces use 28px.
+- **Goal tiles:** 30px.
+- **User bubble:** cobalt, with a tighter lower corner.
+- **Icons:** Lucide draws functional icons, and SVG draws rings, timelines, and charts.
 
 ## Components
 
-### Orb and Ask actions
+### The orb
 
-One iridescent orb represents the agent. The rail mark and Ask hero can animate; static agent
-notes use a still orb. Contextual Ask pills carry a small iridescent dot and seed the composer
-without submitting the question.
+One iridescent orb (`Orb.tsx`) stands for the agent. It appears in the rail, on Ask, at sign-in,
+and in Flow View, and still orbs mark agent notes in Recaps, Accounts, Goals, and Inbox. The orb
+spins and breathes only while the agent is present or working, and only while it's on screen. It
+runs faster while thinking. Reduced motion stops it.
 
-### Buttons, inputs, and navigation
+### Chat and widgets
 
-Primary pills use lime and dark ink. Secondary pills use raised olive surfaces and light ink.
-Disabled controls remain identifiable. Focus uses a visible lime outline. Inputs retain labels,
-readable placeholders, field errors, and native keyboard behavior. Radix supplies accessible
-dialogs, tabs, confirmations, and related control behavior.
+The thread renders tool results as grounded widgets from native chat parts (`chat/widgets/`):
 
-### Summary cards and money objects
+- `MetricHero`, `InteractiveChart`, `WaterfallChart`, and `ComparisonMatrix` through the registry.
+- `AffordabilityLab`, `BreakdownTable`, `TimelineStrip`, `GoalProgressRing`, `StoryCard`,
+  `ImportReviewWidget`, and `ActionConfirmCard`.
 
-A summary uses separate rounded cells when aggregate figures earn space; its lead cell carries
-the mesh. Accounts put cash on hand directly in the banking grid, Goals lead with their rings,
-and People keep totals unboxed so their balances appear early. Semantic colors must yield to
-dark ink on mesh. Account tiles show actual ledger and statement facts;
-credit cards use cobalt or orange faces. People tiles show who owes whom, with mesh receivables
-and orange payables. Goals use SVG progress rings and projection-backed dates. A calendar strip
-marks incoming and outgoing scheduled events without claiming payment.
+A widget shows only figures that its tool returned. A thread offers a chat or Flow toggle, and
+Flow draws each turn as an `@xyflow/react` graph. Citations open as hover cards, for both web sources
+and ledger rows.
 
-### Receipts and source previews
+### Receipts and affordability
 
-A computed receipt gives you the verdict, floor probability and threshold, and lowest median with
-its date. The affordability lab pairs those figures with the median curve and P10–P90 range.
-Citations open previews beside the claims they support. Keep tradeoffs, assumptions, and source
-rows accessible from those results. Unknown starting balances suppress forecasts. An unset floor
-suppresses its probability.
+A computed receipt gives the verdict, the chance the floor holds, and the lowest median with its
+date. `AffordabilityLab` pairs those figures with a gauge, the median curve, and the P10–P90 range.
+An unknown starting balance suppresses the forecast, and an unset floor suppresses its
+probability.
 
-### Activity and memory
+### Money objects
 
-The uncategorized queue uses a restrained yellow surface with bounded preview rows. A movement
-opens a rounded side drawer with a prominent amount, evidence, and balanced transfers. Imports
-start with a dashed upload surface, followed by history and review controls. The memory workspace
-has an orb introduction, preference chips, and explicit edit, enable/disable, and delete actions.
+- **Accounts:** the cash tile carries the mesh. Credit-card tiles alternate cobalt and
+  orange-to-sun faces by position.
+- **People:** tiles show who owes whom.
+- **Goals:** each goal leads with an SVG progress ring and a date backed by the projection.
+
+Every tile shows actual ledger and statement facts.
+
+### Activity and settings
+
+A movement opens in a Radix dialog with a prominent amount, the evidence, and its balanced legs.
+Imports start with an upload surface, followed by history and review. Agent memory lives in
+Settings, with explicit edit, enable or disable, and delete actions.
 
 ### Loading, empty, and error states
 
-Layout-shaped skeletons reserve space on first load. Refreshes retain existing data. Empty panels
-explain what is missing and offer an appropriate Ask action. Errors stay beside the affected
-section with recovery controls. A missing balance, target, date, or forecast stays explicit.
+Skeletons shaped like the layout (`Skeleton.tsx`, `components/ui/skeleton.tsx`) reserve space on
+first load, and a refresh keeps the existing data on screen. An empty panel explains what's missing
+and offers an Ask action. An error stays beside the affected section with a recovery control. A
+missing balance, target, date, or forecast stays explicit.
 
 ## Do's and Don'ts
 
-- Do keep the orb as the agent's single visual presence.
+- Do keep the orb as the agent's only visual presence.
 - Do pair every displayed amount with its meaning and source.
 - Do use dark ink on lime and mesh surfaces.
 - Do preserve keyboard focus, native controls, and reduced-motion behavior.

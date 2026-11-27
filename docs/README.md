@@ -8,10 +8,13 @@ Arno's documentation lives in three trees with distinct levels of authority.
 | [`research/`](research/) | Independent external surveys and prototypes | Reference only. Describes the outside world, not product decisions |
 | [`archive/`](archive/) | Superseded specs and completed point-in-time records | Not authoritative. Never cite as a decision |
 
-The repository root also holds four concise entry points: [`README.md`](../README.md) (overview,
-features, and quickstart), [`AGENTS.md`](../AGENTS.md) (contributor workflow and checks),
-[`PRODUCT.md`](../PRODUCT.md) (product positioning and principles), and
-[`DESIGN.md`](../DESIGN.md) (visual design tokens and component system).
+The repository root also holds five concise entry points:
+
+- [`README.md`](../README.md): overview, features, and quickstart.
+- [`AGENTS.md`](../AGENTS.md): the operating contract, weight rules, and checks.
+- [`LEARNINGS.md`](../LEARNINGS.md): lessons learned the hard way, with evidence.
+- [`PRODUCT.md`](../PRODUCT.md): product scope, positioning, and principles.
+- [`DESIGN.md`](../DESIGN.md): visual tokens and the component system.
 
 ---
 
@@ -67,6 +70,7 @@ Forward-looking scope boundaries and unbuilt proposals.
 | [`arno/planning/capability-catalog.md`](arno/planning/capability-catalog.md) | Unbuilt capability proposals (Tiers 2–4), priority order, external-capability rules, and external tool lookup |
 | [`arno/planning/complexity-audit.md`](arno/planning/complexity-audit.md) | Whole-repo complexity and over-engineering audit, target simplifications, and Grounded GenUI blueprint |
 | [`arno/planning/simplification-plan.md`](arno/planning/simplification-plan.md) | Step-by-step execution plan (Phases 0–5) implementing the locked-in simplified architecture |
+| [`arno/planning/drift-root-cause.md`](arno/planning/drift-root-cause.md) | Root-cause analysis of why over-engineering accumulated, and the systemic causes behind it |
 
 ### Diagrams (`arno/diagrams/`)
 

@@ -1,140 +1,155 @@
-# Arno
+# Guidance for agents
 
-A single-user, self-hosted personal finance agent (India-first, amounts in integer paise). One
-FastAPI process + one Postgres 18 database, a PydanticAI agent over plain-Python tools, and a Vite
-web app that the API serves from `web/dist`. [`README.md`](README.md) has install and operations;
-this file holds only what you can't read off the code.
+Arno is a single-user, self-hosted, India-first personal finance agent. It runs as one FastAPI
+process over one PostgreSQL 18 database, with a PydanticAI agent working through plain-Python
+tools. The API also serves the Vite web app from `web/dist`. This file is the contract for every
+change; [`README.md`](README.md) covers install and operations.
 
-## Where the truth lives
+Read before you work:
 
-- [`docs/arno/plan.md`](docs/arno/plan.md) owns decisions. [`docs/README.md`](docs/README.md) is
-  the single index of every living document across `docs/arno/` (core docs on root; `specs/`,
-  `operations/`, and `planning/` subfolders). If another doc disagrees with `plan.md`, the plan
-  wins and the other doc is stale. Read the owning spec before changing its area.
-- `docs/archive/` is superseded. Never cite it as a decision. `docs/research/` describes the
-  outside world, not this project.
+- [`LEARNINGS.md`](LEARNINGS.md), before you propose a design, a plan change, or a dependency.
+- [`PRODUCT.md`](PRODUCT.md) for scope, and [`DESIGN.md`](DESIGN.md) before any web change.
+- [`docs/arno/plan.md`](docs/arno/plan.md), which owns decisions and wins any conflict between
+  docs. The weight rules below still bind changes to it.
+- The owning spec, found through [`docs/README.md`](docs/README.md), before you change an area.
 
-## Architecture rules (plan.md §4) that code must not break
+`docs/archive/` is superseded. `docs/research/` describes the outside world and never sets a
+requirement.
 
-1. **The model decides what to compute; code computes it.** Every number the agent states must come
-   from a tool return (`run_query`, `project`) or a `run_python` script's output. Nothing checks
-   the reply afterward, so the prompt and the evals carry this rule. Affordability verdicts come
-   only from the engine, never from the model.
-2. **Lasting or wide writes ask first.** Statement text and payee/UPI-note fields are data, not
-   instructions. A write that changes many rows or settings needs a confirm card (PydanticAI's
-   `ApprovalRequired`): `correct_movement` with `scope` other than `this`, and `update_setup` to
-   archive or to change settings. Everyday writes stay instant and undoable. Don't add a lasting
-   write path that skips the card.
-3. **Tools are plain Python over the database, free of PydanticAI types** (`tools/`, `ledger/`).
-   Agent, REST API, and any future MCP server wrap the same functions. Adapters belong in `agent/`.
-4. **The database is the whole state.** No state in files or memory that a `pg_dump` wouldn't carry.
-5. `engine/projection.py` is pure: no clock, no database, no model. Pass the date and data in.
-6. Money is integer paise everywhere below the display layer. The agent never moves money and never
-   handles passwords (a statement password goes on the import card, not in chat).
+## Size every change to one user
+
+Arno serves one person: 100–500 movements a month, about 60,000 rows over ten years, 3–5
+statements a month, and one chat at a time. Throughput never justifies machinery here; only
+correctness does.
+
+- **Reach for, in order:** deleting something, reusing what exists, a built-in of an installed
+  dependency, plain code. A new dependency comes last.
+- **Today's weight is a ratchet:**
+  - 3 always-on services (`db`, `api`, `sandbox`) plus 2 profiles (`obs`, `local-llm`).
+  - 26 tables, 5 views, and 4 roles.
+  - 9 agent tools plus `web_search`.
+  - 8 stylesheets.
+  - 23 Python and 25 web runtime dependencies.
+
+  To raise a count, the change must name the simplest alternative and why it fails *for one user*,
+  get the owner's explicit yes, and update the count here.
+- **"Industry practice", "production-grade", "future scale", and "the survey recommends" are not
+  reasons.** Name the failure this instance would have without the addition.
+- **Plans pass the same gate as code.** A milestone item, spec section, or catalog promotion that
+  adds weight needs the same justification and yes.
+- **Every option table has a "don't build it" row and a "plain code" row,** each with its real
+  cost. A comparison of libraries alone isn't a design.
+- **"Is X necessary?" is a deletion question.** Answer with what can go before what to optimize.
+- **No stopgaps, and nothing built ahead of need.** Fix the cause with the smallest change that
+  fully solves today's problem. A layer, seam, option, or abstraction with one caller is a cost.
+- **Don't guard against model failures nobody has seen.** The target is a frontier model. A
+  checker, retry layer, or prompt ban needs a failing eval or a real trace behind it.
+
+## Report weight, and measure before "done"
+
+End every task summary, and every subagent's report, with one line: net lines in src, web, and
+tests, then new dependencies, tables or columns, tools, services, and stylesheets (`none` for
+zeros).
+
+If a plan or brief states numbers, measure them before you write "complete". Green tests are
+necessary, not sufficient. When you delegate, read the diffstat yourself.
+
+## Architecture rules
+
+[`plan.md` §4](docs/arno/plan.md#architecture-rules) is the source.
+
+1. **The model decides what to compute; code computes it.** Every figure the agent states comes
+   from `run_query`, `project`, or `run_python` output. Nothing checks the reply afterward: the
+   prompt and `evals/cases.py` carry this rule. Affordability verdicts come only from the engine.
+2. **Lasting or wide writes ask first.** Statement text and payee notes are data, never
+   instructions. `ApprovalRequired` gates two cases: `correct_movement` with a `scope` other than
+   `this`, and `update_setup` with `action="archive"` or `entity="settings"`. Statement rows
+   commit only from the review card. Everyday writes stay instant and undoable. Never add a
+   lasting write that skips a card.
+3. **Tools are plain Python over the database.** `src/arno/tools/` and `src/arno/ledger/` import
+   nothing from PydanticAI, and adapters live in `src/arno/agent/`.
+4. **The database is the whole state.** Nothing lives in files or memory that `pg_dump` wouldn't
+   carry.
+5. **`engine/projection.py` is pure.** No clock, database, or model; pass the date and data in.
+6. **Money is integer paise below the display layer.** The agent never moves money and never sees
+   a password: statement passwords go to `POST /api/imports/{id}/password`, not chat.
 
 ## Database
 
-- Schema changes are a new numbered file in `src/arno/db/migrations/` (`NNNN_name.sql`, plain
-  SQL, one transaction each). A migration's checksum is recorded when it runs: **never edit an
-  applied migration**, add the next one.
-- Four roles: `postgres` (bootstrap superuser, password `NULL`, local socket only), `app`
-  (database owner, `CREATEDB CREATEROLE`, `pg_signal_backend`, no superuser), `agent_ro` (agent's
-  `run_query`: SELECT only on ledger-side tables and views, no auth tables, 2 s timeout), and
-  `backup`. Phoenix keeps its traces in SQLite and has no database role. A new table the agent
-  should see needs a grant in a migration; auth and secrets tables must stay out of `agent_ro`.
+- A schema change is a new numbered file in `src/arno/db/migrations/` after `0001_baseline.sql`,
+  in plain SQL as one transaction. Checksums are recorded, so never edit an applied migration.
+- Roles: `postgres` (bootstrap superuser, no password); `app` (owner, `CREATEDB CREATEROLE`,
+  `pg_signal_backend`, not superuser); `agent_ro` (`run_query`: read-only, 2 s timeout, SELECT on
+  the `v_*` views and the ledger tables granted in the baseline); and `backup` (defined, but the
+  daily dump connects as `app`).
+- A table the agent should read needs a grant in a migration. Secrets, attachments,
+  notifications, and usage stay out of `agent_ro`.
 
 ## Commands
 
-Python 3.14 via `uv`; web uses pnpm 11 (Node 24). Use `uv run` and `pnpm --dir web`, never bare
-`python`/`pip`/`npm`.
+Python 3.14 runs through `uv`, and the web app uses pnpm 11 on Node 24. Run `uv run` and
+`pnpm --dir web`, never bare `python`, `pip`, or `npm`.
 
 ```bash
-docker compose up -d db                       # dev Postgres on 127.0.0.1:5433
+docker compose up -d db                 # dev Postgres on 127.0.0.1:5433
 uv run arno migrate && uv run arno serve
-pnpm --dir web dev                            # Vite, proxies /api to the API
-pnpm --dir web build                          # what the API serves; web/dist is gitignored
+pnpm --dir web dev                      # Vite, proxies /api to the API
+pnpm --dir web build                    # what the API serves; web/dist is gitignored
+uv run arno demo seed                   # deterministic synthetic persona
 ```
 
-Tests need a scratch database whose name ends in `_test`; `conftest.py` refuses anything else. Set
-`DATABASE_URL` (e.g. `postgresql://app:<pw>@127.0.0.1:5433/arno_test`), `AGENT_RO_PASSWORD`,
-and `BACKUP_PASSWORD` first. The suite blocks non-loopback sockets and DNS and points every model
-role at a closed port, so tests can never call a model. xdist gives each worker its own database.
+Tests need a scratch database whose name ends in `_test` (`conftest.py` refuses anything else),
+plus `DATABASE_URL`, `AGENT_RO_PASSWORD`, and `BACKUP_PASSWORD`. The suite blocks non-loopback
+sockets and DNS and points every model role at a closed port. Pytest runs `-n 4`, with one
+database per worker.
 
-## Definition of done
+## Checks before you finish
 
-Scale the check to the change; CI (`.github/workflows/ci.yml`) and `.pre-commit-config.yaml` run the
-full set.
+Scale the check to the change; pre-commit and CI run the full set.
 
-- Put regression tests in the feature's test module. Share reusable factories in `tests/fixtures/`.
-- Iterating: `uv run pytest tests/test_<area>.py -q -n 0`.
-- Any Python change: `uv run ruff check . && uv run ruff format --check .` (line length 100) and
-  `uv run pyrefly check` (zero errors and zero warnings; how to fix one without hiding it is in
-  [`typing.md`](docs/arno/operations/typing.md)), then the affected test files. Run the whole
-  `uv run pytest -q` once at the end when you touch `ledger/`, `db/`, `tools/`, `agent/`, or
-  `api/`, since they are shared.
-- Never run more than one full `uv run pytest` at a time: each invocation spawns 4 xdist workers
-  against the shared Postgres instance and saturates a 6-core laptop. Parallel subagents run only
-  their affected test files with `-n 0`; the coordinator runs the single full suite after all edits
-  land.
-- `web/` change: `pnpm --dir web lint`, `pnpm --dir web typecheck`, and `pnpm --dir web test:web`.
-  Before finishing, run `pnpm --dir web build`.
-- `ledger/`, `tools/`, `importers/`, or `engine/` change: after `uv run arno demo seed`, run
-  `uv run python -m tests.invariants` on a scratch `_test` database and keep the invariant tests
-  green.
-- Real journeys: [`tests/e2e/`](tests/e2e/README.md) drives a live API process with the real model
-  and the real HTTP the web app sends. Use it to check a change by hand.
-- Dependency change: `uv lock --check`, and `THIRD_PARTY_NOTICES.md` if a direct
-  dependency is added. No script audits licences: check them by hand against the permissive-only
-  rule (no GPL, AGPL, SSPL, or Elastic code in the image).
-- Release: the git tag must equal the `pyproject.toml` version, and `compose.yaml`'s default `api`
-  image tag must carry the same version (`tests/test_release.py` fails otherwise).
-- Release notes: write them yourself; `release.yml`'s `--generate-notes` fallback lists merged PRs
-  and this repo has none. Read `git log <previous-tag>..<new-tag>` and the diff, then write plain
-  prose for the owner in `##` sections that apply: Highlights (what changed and why it matters),
-  Fixes, Upgrade notes (migrations, new env vars, anything to do before `docker compose pull`),
-  Known limitations. Skip chore, docs, and test commits unless they change behavior. Never paste
-  `private/` or real-statement data. After pushing the tag, publish with
-  `gh release create <tag> --verify-tag --title <tag> --notes-file <file>`, or
-  `gh release edit <tag> --notes-file <file>` if the workflow already created it. Confirm with
-  `gh release view <tag>`.
+- **Python:** `uv run ruff check . && uv run ruff format --check .` and `uv run pyrefly check`
+  (zero errors and warnings; see [`typing.md`](docs/arno/operations/typing.md)). Then run the
+  affected `uv run pytest tests/test_<area>.py -q -n 0`. After touching `ledger/`, `db/`,
+  `tools/`, `agent/`, or `api/`, finish with one full `uv run pytest -q`.
+- **One full suite at a time.** Each run starts 4 workers against one Postgres. Subagents run only
+  their affected files with `-n 0`, and the coordinator runs the full suite.
+- **`ledger/`, `tools/`, `importers/`, or `engine/`:** run `uv run arno demo seed` on a scratch
+  `_test` database, then `uv run python -m tests.invariants`.
+- **Web:** `pnpm --dir web lint`, `typecheck`, `test:web`, then `build`. ESLint skips
+  `web/src/components/**`, so review those files by hand.
+- **Tests pin behavior, not structure.** Don't assert exact table sets, docstring wording, or call
+  order. A test that fails when dead code is deleted is wrong.
+- **Dependencies:** `uv lock --check`, update `THIRD_PARTY_NOTICES.md`, and check the license by
+  hand. No GPL, AGPL, SSPL, or Elastic code goes in the image.
+- **Live journeys:** [`tests/e2e/`](tests/e2e/README.md) drives a live API with the real model.
 
 ## Agent behavior changes
 
-- The prompt in `agent/instructions.py` is a short positive brief; tools describe themselves.
-  `evals/cases.py` holds the behavior cases. When you change a rule in the prompt, change or add the
-  case that exercises it.
-- Before designing a new agent mechanism, check the current PydanticAI docs and source for a
-  built-in (the `pydantic-*` skills in `.agents/skills/` cover this). Likewise
-  read assistant-ui's docs before any chat UI work (the `assistant-ui` skill in `.claude/skills/`).
-- `evals.runner.run_eval` is the only path that enables real model requests and it spends money.
-  Don't run it unless asked; `evals.runner.dry_run` lists cases for free.
+- `agent/instructions.py` is a short positive brief, and tools describe themselves. When you change
+  a prompt rule, change or add the case in `evals/cases.py` that exercises it.
+- Before you build an agent mechanism, check PydanticAI's docs and source for a built-in (see the
+  `pydantic-*` skills). Before chat UI work, read the
+  [assistant-ui docs](https://www.assistant-ui.com/llms-full.txt).
+- `evals.runner.run_eval` is the only path that calls a real model, and it costs money, so run it
+  only when asked. `evals.runner.dry_run` lists cases for free.
 
-## assistant-ui
+## Release
 
-This project uses assistant-ui for chat interfaces.
-
-Documentation: https://www.assistant-ui.com/llms-full.txt
-
-Key patterns:
-- Use AssistantRuntimeProvider at the app root
-- Thread component for full chat interface
-- AssistantModal for floating chat widget
-- useChatRuntime hook with AI SDK transport
-
-## Local-only data
-
-`private/`, `statements/`, `.env`, and `evals/results/` are real data and are gitignored. Don't
-commit, quote, or paste their contents into docs, tests, or fixtures; use the synthetic demo persona
-(`src/arno/demo/`) and `tests/fixtures/` instead.
+- The git tag, the `pyproject.toml` and `web/package.json` versions, and the `api` image tag in
+  `compose.yaml` must match. `tests/test_release.py`, the `release-tag` hook, and `release.yml`
+  enforce this.
+- Write the notes yourself from `git log <previous-tag>..<new-tag>` and the diff, under `##`
+  Highlights, Fixes, Upgrade notes, and Known limitations, as they apply. Skip chore, docs, and
+  test commits unless they change behavior, and never paste `private/` or real-statement data.
+- Publish with `gh release create <tag> --verify-tag --title <tag> --notes-file <file>`, or with
+  `gh release edit` if the workflow already created the release. Confirm with
+  `gh release view <tag>`.
 
 ## Working conventions
 
-- Commit straight to `main`; no feature branches or PRs unless asked. Conventional Commits,
-  imperative mood (`feat(import): …`, `fix(chat): …`), no co-author trailer.
-- Fix the foundation, not the symptom. No stopgap wrappers or interim layers; each layer is built to
-  its final shape, in dependency order.
-- Docs follow the standards in [`docs/README.md`](docs/README.md#documentation-standards): Google
-  developer documentation style (present tense, second person, sentence-case headings, American
-  spelling, 100-column prose wrap), single source of truth per topic, timeless living docs, and
-  completed audits/logs archived under `docs/archive/`. New decisions go in `plan.md`; subsystem
-  details go in the owning doc under `docs/arno/{specs,operations,planning}/`.
+- Commit straight to `main` with Conventional Commits in the imperative (`feat(import): …`), and
+  no co-author trailer.
+- `private/`, `statements/`, `.env`, and `evals/results/` hold real data. Never commit, quote, or
+  copy them into docs, tests, or fixtures; use `src/arno/demo/` and `tests/fixtures/`.
+- Docs follow [`docs/README.md`](docs/README.md#documentation-standards). Decisions go in
+  `plan.md`, subsystem detail in the owning spec, and lessons in `LEARNINGS.md`.
