@@ -26,13 +26,13 @@ import {
   APICallError,
   lastAssistantMessageIsCompleteWithApprovalResponses,
 } from "ai";
-import { Flag, History, Plus, Scan, Square, X } from "lucide-react";
+import { Flag, History, Plus, Square, X } from "lucide-react";
 import { api, errorMessage } from "../api";
 import { Typing } from "../Loading";
 import { takeSharedImage } from "../share";
 import { Button } from "@/components/ui/button";
 import { ComposerAddAttachment } from "@/components/attachment.aui";
-import { Thread, type ThreadComponents } from "@/components/thread.aui";
+import { Thread, ThreadComposer, type ThreadComponents } from "@/components/thread.aui";
 import {
   ThreadListItems,
   ThreadListNew,
@@ -689,7 +689,6 @@ function ChatShell({
   const firstThreadId = useAuiState((state) => state.threads.threadIds[0]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [view, setView] = useState<"chat" | "flow">("chat");
-  const [fit, setFit] = useState(false);
   const [chatFocus, setChatFocus] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [listError, setListError] = useState<string | null>(null);
@@ -1098,18 +1097,6 @@ function ChatShell({
                     Flow
                   </button>
                 </div>
-                {view === "flow" && (
-                  <button
-                    type="button"
-                    className="pill-button flow-fit"
-                    aria-pressed={fit}
-                    aria-label="Fit to screen"
-                    title="Fit to screen"
-                    onClick={() => setFit((value) => !value)}
-                  >
-                    <Scan size={16} strokeWidth={2} aria-hidden="true" />
-                  </button>
-                )}
               </div>
             ) : null
           }
@@ -1158,7 +1145,7 @@ function ChatShell({
             />
           ) : view === "flow" && messageCount > 0 ? (
             <FlowView
-              fit={fit}
+              composer={<ThreadComposer components={THREAD_COMPONENTS} />}
               onOpenChat={(messageId) => {
                 setView("chat");
                 setChatFocus(messageId);

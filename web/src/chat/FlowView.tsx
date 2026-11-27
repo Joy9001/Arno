@@ -1,5 +1,5 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { useAuiState } from "@assistant-ui/react";
+import { createContext, useContext, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useAuiState, type ToolCallMessagePartStatus } from "@assistant-ui/react";
 import {
   Background,
   BackgroundVariant,
@@ -7,7 +7,6 @@ import {
   Controls,
   EdgeLabelRenderer,
   Handle,
-  MiniMap,
   Position,
   ReactFlow,
   ReactFlowProvider,
@@ -20,14 +19,16 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { FileText } from "lucide-react";
+import { ArrowLeft, ChevronRight, FileText, Workflow } from "lucide-react";
+import { toolErrorMessage, toolOutcome, toolOutcomeMeta, type ToolOutcome } from "../components/tool-fallback.aui";
 import { askAgent } from "../ask";
 import { formatPaise } from "../format";
 import { Orb } from "../Orb";
 import type { ProjectionPayload } from "../projection";
 import { parseVerdictReceipt } from "../projectionReceipt";
 import { displayText } from "./display-text";
-import { stepSummary, type StepSummary } from "./flow-steps";
+import { stepSummary } from "./flow-steps";
+import { toolLabel } from "./tool-copy";
 import "./flow.css";
 
 type Part = {
@@ -39,7 +40,9 @@ type Part = {
   input?: unknown;
   result?: unknown;
   isError?: boolean;
-  status?: { type?: string };
+  status?: ToolCallMessagePartStatus;
+  approval?: { approved?: boolean; resolution?: unknown; isAutomatic?: boolean };
+  interrupt?: unknown;
   name?: string;
   data?: unknown;
 };
@@ -57,7 +60,7 @@ export type FlowStep = {
   toolName: string;
   args: unknown;
   result: unknown;
-  status: "running" | "done" | "failed";
+  status: ToolOutcome;
 };
 
 export type FlowTurn = {
@@ -85,6 +88,7 @@ const COBALT = "#2b59ff";
 const CYAN = "#1ec8a5";
 const LIME = "#d4ff3a";
 const PRICE_STEP = 50_000;
+const FLOW_FIT = { padding: { x: 28, top: 28, bottom: 128 }, maxZoom: 1 } as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -104,7 +108,7 @@ function messageId(message: Message): string {
 }
 
 function findReceipt(value: unknown, depth = 0): ProjectionPayload | null {
-  if (!value || typeof value === "object" || depth > 4) return null;
+  if (!value || typeof value !== "object" || depth > 4) return null;
   if (Array.isArray(value)) {
     for (const item of value) {
       const found = findReceipt(item, depth + 1);
@@ -131,20 +135,18 @@ function receiptFromPart(part: Part): ProjectionPayload | null {
 function toolOf(part: Part): Omit<FlowStep, "id"> | null {
   const name = part.type === "tool-call" ? (part.toolName ?? null) : part.type.startsWith("tool-") ? part.type.slice(5) : null;
   if (!name) return null;
-  const res = isRecord(part.result) ? part.result : null;
-  const failed =
-    part.status?.type === "incomplete" ||
-    part.status?.type === "requires-action" ||
-    part.isError === true ||
-    (res !== null &&
-      (res.ok === false ||
-        res.status === "error" ||
-        (typeof res.error === "string" && res.error.trim().length > 0)));
+  const outcome = toolOutcome(part);
+  const waiting = part.interrupt !== undefined || (
+    part.approval && part.approval.approved === undefined &&
+    part.approval.resolution === undefined && !part.approval.isAutomatic
+  );
   return {
     toolName: name,
     args: part.args ?? part.input,
     result: part.result,
-    status: failed ? "failed" : part.result === undefined ? "running" : "done",
+    status: waiting && part.result === undefined && (outcome === "complete" || outcome === "running")
+      ? "waiting"
+      : outcome === "complete" && part.result === undefined ? "running" : outcome,
   };
 }
 
@@ -155,14 +157,15 @@ function statementOf(part: Part): string | null {
   return typeof data.filename === "string" && data.filename ? data.filename : "statement";
 }
 
-function toTurns(messages: readonly Message[], running: boolean): FlowTurn[] {
+// eslint-disable-next-line react-refresh/only-export-components
+export function toTurns(messages: readonly Message[], running: boolean): FlowTurn[] {
   const turns: FlowTurn[] = [];
   let current: FlowTurn | null = null;
   for (const message of messages) {
     if (message.role === "user") {
       const text = message.content.filter((p) => p.type === "text").map((p) => p.text ?? "").join(" ").trim();
       current = {
-        id: messageId(message),
+        id: message.id,
         answerId: null,
         question: text,
         file: message.content.map(statementOf).find(Boolean) ?? null,
@@ -176,9 +179,10 @@ function toTurns(messages: readonly Message[], running: boolean): FlowTurn[] {
       turns.push(current);
       continue;
     }
+    if (message.role !== "assistant") continue;
     if (!current) {
       current = {
-        id: messageId(message),
+        id: message.id,
         answerId: null,
         question: "The agent started",
         file: null,
@@ -191,11 +195,14 @@ function toTurns(messages: readonly Message[], running: boolean): FlowTurn[] {
       };
       turns.push(current);
     }
-    current.answerId ??= messageId(message);
-    current.doneAt ??= dateOf(message.createdAt);
+    current.answerId = messageId(message);
+    current.doneAt = dateOf(message.createdAt) ?? current.doneAt;
     for (const part of message.content) {
       const tool = toolOf(part);
-      if (tool) current.steps.push({ id: part.toolCallId ?? `${messageId(message)}-${current.steps.length}`, ...tool });
+      if (tool) {
+        current.steps.push({ id: part.toolCallId ?? `${messageId(message)}-${current.steps.length}`, ...tool });
+        current.answer = "";
+      }
       if (part.type === "text" && part.text?.trim()) {
         current.answer = current.answer ? `${current.answer}\n${part.text}` : part.text;
       }
@@ -209,6 +216,12 @@ function toTurns(messages: readonly Message[], running: boolean): FlowTurn[] {
     }
   }
   if (running && turns.length) turns[turns.length - 1]!.running = true;
+  for (const turn of turns) {
+    if (turn.running) continue;
+    for (const step of turn.steps) {
+      if (step.status === "running") step.status = "unconfirmed";
+    }
+  }
   return turns;
 }
 
@@ -301,27 +314,104 @@ function QuestionCard({ turn }: { turn: FlowTurn }) {
   );
 }
 
-function StepCard({ step }: { step: FlowStep }) {
-  const summary = stepSummary(step.toolName, step.args, step.result);
-  const tone: StepSummary["tone"] = step.status === "failed" ? "warn" : step.status === "running" ? "running" : "done";
+const needsReview = (step: FlowStep) => step.status !== "complete" && step.status !== "running";
+const stepCount = (steps: readonly FlowStep[]) => `${steps.length} ${steps.length === 1 ? "step" : "steps"}`;
+
+function WorkCard({ steps, onInspect }: { steps: FlowStep[]; onInspect: () => void }) {
+  const complete = steps.filter((step) => step.status === "complete").length;
+  const issues = steps.filter(needsReview).length;
+  const active = steps.length - complete - issues;
   return (
-    <article className={tone === "done" ? "flow-step" : `flow-step ${tone}`}>
-      <div className="flow-step-head">
-        <span className="flow-dot" aria-hidden="true" />
-        <b className="flow-step-title">{summary.title}</b>
-      </div>
-      <span className="flow-step-id">{summary.id}</span>
-      {summary.rows.length > 0 && (
-        <dl className="flow-step-dl">
-          {summary.rows.map((row, index) => (
-            <div key={`${index}-${row.label}`}>
-              <dt>{row.label}</dt>
-              <dd className={row.warn ? "warn" : undefined}>{row.value}</dd>
-            </div>
-          ))}
-        </dl>
+    <article className="flow-work">
+      <span className="flow-work-label"><Workflow size={16} aria-hidden="true" /> Tool activity</span>
+      <strong>{steps.length > 0 ? stepCount(steps) : "Starting…"}</strong>
+      {steps.length > 0 && (
+        <>
+          <p className="flow-work-status">
+            {complete > 0 && <span>{complete} complete</span>}
+            {active > 0 && <span>{active} running</span>}
+            {issues > 0 && <span className="flow-work-issues">{issues} to review</span>}
+          </p>
+          <button type="button" className="flow-work-button nodrag nopan" onClick={onInspect}>
+            Inspect steps <ChevronRight size={15} aria-hidden="true" />
+          </button>
+        </>
       )}
     </article>
+  );
+}
+
+function StepDetail({ step, index }: { step: FlowStep; index: number }) {
+  const summary = stepSummary(step.toolName, step.args, step.result);
+  const status = step.status === "waiting" ? "Needs input" : toolOutcomeMeta(step.status) ?? "Complete";
+  const error = needsReview(step) ? toolErrorMessage(step.result) : null;
+  return (
+    <details className="flow-inspector-step" data-status={step.status}>
+      <summary>
+        <span className="flow-step-index">{index + 1}</span>
+        <strong>{step.status === "complete" ? summary.title : toolLabel(step.toolName)}</strong>
+        <span className="flow-step-status">{status}</span>
+        <ChevronRight size={15} aria-hidden="true" />
+      </summary>
+      <div className="flow-inspector-details">
+        <code className="flow-step-id">{summary.id}</code>
+        {error && <p className="flow-work-issues">{displayText(error)}</p>}
+        {summary.rows.length > 0 && (
+          <dl className="flow-step-dl">
+            {summary.rows.map((row, index) => (
+              <div key={`${index}-${row.label}`}>
+                <dt>{row.label}</dt>
+                <dd className={row.warn ? "warn" : undefined}>{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function WorkInspector({ turn, onClose, onOpenChat }: {
+  turn: FlowTurn;
+  onClose: () => void;
+  onOpenChat?: (messageId: string) => void;
+}) {
+  const [issuesOnly, setIssuesOnly] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const issues = turn.steps.filter(needsReview).length;
+  const filtered = issuesOnly && issues > 0;
+  useEffect(() => heading.current?.focus(), []);
+  return (
+    <section className="flow-inspector" aria-labelledby="flow-inspector-title">
+      <div className="flow-inspector-inner">
+        <div className="flow-inspector-actions">
+          <button type="button" className="flow-back" onClick={onClose}>
+            <ArrowLeft size={16} aria-hidden="true" /> Back to flow
+          </button>
+          {onOpenChat && turn.answerId && (
+            <button type="button" className="flow-work-button" onClick={() => onOpenChat(turn.answerId!)}>
+              Open in chat
+            </button>
+          )}
+        </div>
+        <div className="flow-inspector-header">
+          <div>
+            <h2 id="flow-inspector-title" ref={heading} tabIndex={-1}>Tool activity</h2>
+            <p>{stepCount(turn.steps)} · {displayText(firstSentence(turn.question || turn.file || "This turn"))}</p>
+          </div>
+          {issues > 0 && (
+            <button type="button" className="flow-work-button" aria-pressed={filtered} onClick={() => setIssuesOnly(!filtered)}>
+              Needs review ({issues})
+            </button>
+          )}
+        </div>
+        <div className="flow-inspector-steps">
+          {turn.steps.map((step, index) => !filtered || needsReview(step)
+            ? <StepDetail key={`${step.id}-${index}`} step={step} index={index} />
+            : null)}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -350,7 +440,7 @@ function TryCard({
       <div className="flow-step-head">
         <span className="flow-dot" aria-hidden="true" />
         <b className="flow-step-title">Try another price</b>
-        <span className="flow-step-id flow-try-note">re-runs the projection</span>
+        <span className="flow-step-id flow-try-note">opens a draft in Chat</span>
       </div>
       <div className="flow-try-row">
         <span>Price</span>
@@ -364,7 +454,11 @@ function TryCard({
           aria-label="Price to try"
           onChange={(event) => setPrice(Number(event.target.value))}
           onPointerUp={commit}
-          onKeyUp={commit}
+          onKeyUp={(event) => {
+            if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(event.key)) {
+              commit();
+            }
+          }}
         />
         <span className="flow-try-value">{formatPaise(value)}</span>
       </div>
@@ -373,7 +467,7 @@ function TryCard({
 }
 
 function AnswerCard({ turn, onOpenChat }: { turn: FlowTurn; onOpenChat?: (messageId: string) => void }) {
-  const receipt = turn.receipt;
+  const receipt = turn.running ? null : turn.receipt;
   const verdict = receipt?.verdict ? VERDICT[receipt.verdict] : null;
   const sources = receipt?.sources?.length ?? 0;
   const meta = sources > 0 ? `${sources} ${sources === 1 ? "source" : "sources"}` : (duration(turn.at, turn.doneAt) ?? "");
@@ -411,78 +505,84 @@ function AnswerCard({ turn, onOpenChat }: { turn: FlowTurn; onOpenChat?: (messag
   );
 }
 
-type QuestionNodeData = { turn: FlowTurn };
-type StepNodeData = { step: FlowStep };
-type AnswerNodeData = { turn: FlowTurn; hasVerdict: boolean; onOpenChat?: (messageId: string) => void };
-type TryNodeData = { receipt: ProjectionPayload; answerId: string | null; onOpenChat?: (messageId: string) => void };
-type BranchNodeData = { branch: Branch };
+type FlowNode = Node<{ branchIndex?: number }, "question" | "work" | "answer" | "try" | "branch">;
+const FlowNodeContent = createContext<{
+  turn: FlowTurn;
+  receipt: ProjectionPayload | null;
+  branches: Branch[];
+  onInspect: () => void;
+  onOpenChat?: (messageId: string) => void;
+} | null>(null);
 
-type FlowNode =
-  | Node<QuestionNodeData, "question">
-  | Node<StepNodeData, "step">
-  | Node<AnswerNodeData, "answer">
-  | Node<TryNodeData, "try">
-  | Node<BranchNodeData, "branch">;
+function useFlowNodeContent() {
+  const content = useContext(FlowNodeContent);
+  if (!content) throw new Error("Flow nodes require a turn.");
+  return content;
+}
 
 type FlowEdgeData = {
   gradient?: readonly [string, string];
   stroke?: string;
   dashed?: boolean;
-  live?: boolean;
   straight?: boolean;
   directLabel?: string;
 };
 
 export type FlowEdgeType = Edge<FlowEdgeData, "flow">;
 
-function QuestionNode({ data }: NodeProps<Node<QuestionNodeData, "question">>) {
+function QuestionNode() {
+  const { turn } = useFlowNodeContent();
   return (
     <div className="flow-node-box">
-      <Handle id="prev" type="target" position={Position.Top} className="flow-handle-subtle" isConnectable={false} />
-      <QuestionCard turn={data.turn} />
+      <QuestionCard turn={turn} />
       <Handle id="out" type="source" position={Position.Right} className="flow-handle flow-handle-cobalt" isConnectable={false} />
-      <Handle id="next" type="source" position={Position.Bottom} className="flow-handle-subtle" isConnectable={false} />
     </div>
   );
 }
 
-function StepNode({ data }: NodeProps<Node<StepNodeData, "step">>) {
+function WorkNode() {
+  const { turn, onInspect } = useFlowNodeContent();
   return (
     <div className="flow-node-box">
       <Handle id="in" type="target" position={Position.Left} className="flow-handle flow-handle-cyan" isConnectable={false} />
-      <StepCard step={data.step} />
+      <WorkCard steps={turn.steps} onInspect={onInspect} />
       <Handle id="out" type="source" position={Position.Right} className="flow-handle flow-handle-cyan" isConnectable={false} />
     </div>
   );
 }
 
-function AnswerNode({ data }: NodeProps<Node<AnswerNodeData, "answer">>) {
+function AnswerNode() {
+  const { turn, onOpenChat } = useFlowNodeContent();
   return (
     <div className="flow-node-box">
       <Handle id="in" type="target" position={Position.Left} className="flow-handle flow-handle-lime" isConnectable={false} />
-      <AnswerCard turn={data.turn} onOpenChat={data.onOpenChat} />
+      <AnswerCard turn={turn} onOpenChat={onOpenChat} />
       <Handle id="branch" type="source" position={Position.Right} className="flow-handle-subtle" isConnectable={false} />
       <Handle id="try" type="source" position={Position.Bottom} className="flow-handle-subtle" isConnectable={false} />
     </div>
   );
 }
 
-function TryNode({ data }: NodeProps<Node<TryNodeData, "try">>) {
+function TryNode() {
+  const { turn, receipt, onOpenChat } = useFlowNodeContent();
   return (
     <div className="flow-node-box">
       <Handle id="in" type="target" position={Position.Top} className="flow-handle-subtle" isConnectable={false} />
-      <TryCard receipt={data.receipt} answerId={data.answerId} onOpenChat={data.onOpenChat} />
+      {receipt && <TryCard receipt={receipt} answerId={turn.answerId} onOpenChat={onOpenChat} />}
     </div>
   );
 }
 
-function BranchNode({ data }: NodeProps<Node<BranchNodeData, "branch">>) {
+function BranchNode({ data }: NodeProps<FlowNode>) {
+  const { branches } = useFlowNodeContent();
+  const branch = branches[data.branchIndex ?? -1];
+  if (!branch) return null;
   return (
     <div className="flow-node-box">
       <Handle id="in" type="target" position={Position.Left} className="flow-handle-subtle" isConnectable={false} />
-      <button type="button" className="flow-branch nodrag nopan" onClick={data.branch.run}>
-        <small>{data.branch.kind}</small>
-        <b>{data.branch.text}</b>
+      <button type="button" className="flow-branch nodrag nopan" onClick={branch.run}>
+        <small>{branch.kind}</small>
+        <b>{branch.text}</b>
       </button>
     </div>
   );
@@ -515,7 +615,7 @@ function FlowEdge({
       )}
       <BaseEdge
         path={path}
-        className={data?.live ? "flow-wire live" : "flow-wire"}
+        className={gradient ? "flow-wire flow-route" : "flow-wire"}
         style={{
           stroke,
           strokeWidth: 2,
@@ -536,251 +636,205 @@ function FlowEdge({
   );
 }
 
-const NODE_TYPES = { question: QuestionNode, step: StepNode, answer: AnswerNode, try: TryNode, branch: BranchNode };
+const NODE_TYPES = { question: QuestionNode, work: WorkNode, answer: AnswerNode, try: TryNode, branch: BranchNode };
 const EDGE_TYPES = { flow: FlowEdge };
 
 // eslint-disable-next-line react-refresh/only-export-components
-export function buildGraph(
-  turns: readonly FlowTurn[],
-  onOpenChat?: (messageId: string) => void,
-): { nodes: FlowNode[]; edges: FlowEdgeType[] } {
-  const nodes: FlowNode[] = [];
+export function buildGraph({ turnId, hasWork, hasTry, branchCount }: {
+  turnId: string;
+  hasWork: boolean;
+  hasTry: boolean;
+  branchCount: number;
+}): { nodes: FlowNode[]; edges: FlowEdgeType[] } {
+  const qId = `q-${turnId}`;
+  const ansId = `a-${turnId}`;
+  const workId = `work-${turnId}`;
+  const ansX = hasWork ? 588 : 480;
+  const origin: [number, number] = [0, 0.5];
+  const nodes: FlowNode[] = [{
+    id: qId, type: "question", position: { x: 0, y: 0 }, origin,
+    style: { width: 254 }, data: {},
+  }];
   const edges: FlowEdgeType[] = [];
-  const anySteps = turns.some((turn) => turn.steps.length > 0);
-  const Q_X = 0;
-  const STEP_X = 360;
-  const ANS_X = anySteps ? 740 : 520;
-  const BRANCH_X = ANS_X + 490;
-  let cursorY = 0;
+  const connect = (source: string, target: string, gradient: readonly [string, string], directLabel?: string) => {
+    edges.push({
+      id: `${source}-${target}`, source, sourceHandle: "out", target, targetHandle: "in",
+      type: "flow", data: { gradient, straight: true, directLabel },
+    });
+  };
 
-  turns.forEach((turn, turnIndex) => {
-    const branches = branchesOf(turn.receipt, turn.answerId, onOpenChat);
-    const hypothetical = turn.receipt?.hypothetical;
-    const hasTry = Boolean(turn.receipt && Array.isArray(turn.receipt.curve) && isRecord(hypothetical) && typeof hypothetical.amount_paise === "number" && hypothetical.amount_paise > 0);
-    const stepsH = turn.steps.length > 0 ? turn.steps.length * 145 - 25 : 0;
-    const ansBaseH = turn.receipt?.verdict ? 260 : 190;
-    const ansTotalH = ansBaseH + (hasTry ? 115 : 0);
-    const branchH = branches.length > 0 ? branches.length * 88 - 16 : 0;
-    const turnH = Math.max(120, stepsH, ansTotalH, branchH);
-
-    const qId = `q-${turn.id}`;
-    const qY = cursorY + Math.max(0, (turnH - 110) / 2);
-    nodes.push({ id: qId, type: "question", position: { x: Q_X, y: qY }, style: { width: 280 }, data: { turn } });
-
-    const ansId = `a-${turn.id}`;
-    const ansY = cursorY + Math.max(0, (turnH - ansTotalH) / 2);
+  if (hasWork) {
     nodes.push({
-      id: ansId,
-      type: "answer",
-      position: { x: ANS_X, y: ansY },
-      style: { width: 420 },
-      data: { turn, hasVerdict: Boolean(turn.receipt?.verdict), onOpenChat },
+      id: workId, type: "work", position: { x: 310, y: 0 }, origin,
+      style: { width: 222 }, data: {},
     });
+    connect(qId, workId, [COBALT, CYAN]);
+    connect(workId, ansId, [CYAN, LIME]);
+  } else {
+    connect(qId, ansId, [COBALT, LIME], "answered from the conversation");
+  }
 
-    const live = turnIndex === turns.length - 1 && turn.running;
-    if (turn.steps.length === 0) {
-      edges.push({
-        id: `${qId}-${ansId}`,
-        source: qId,
-        sourceHandle: "out",
-        target: ansId,
-        targetHandle: "in",
-        type: "flow",
-        data: { gradient: [COBALT, LIME], straight: true, live, directLabel: "answered from the conversation" },
-      });
-    } else {
-      const stepStartY = cursorY + Math.max(0, (turnH - stepsH) / 2);
-      turn.steps.forEach((step, index) => {
-        const stepId = `step-${turn.id}-${step.id}-${index}`;
-        nodes.push({
-          id: stepId,
-          type: "step",
-          position: { x: STEP_X, y: stepStartY + index * 145 },
-          style: { width: 300 },
-          data: { step },
-        });
-        edges.push(
-          {
-            id: `${qId}-${stepId}`,
-            source: qId,
-            sourceHandle: "out",
-            target: stepId,
-            targetHandle: "in",
-            type: "flow",
-            data: { gradient: [COBALT, CYAN], live },
-          },
-          {
-            id: `${stepId}-${ansId}`,
-            source: stepId,
-            sourceHandle: "out",
-            target: ansId,
-            targetHandle: "in",
-            type: "flow",
-            data: { gradient: [CYAN, LIME], live },
-          },
-        );
-      });
-    }
-
-    if (hasTry && turn.receipt) {
-      const tryId = `try-${turn.id}`;
-      nodes.push({
-        id: tryId,
-        type: "try",
-        position: { x: ANS_X, y: ansY + ansBaseH + 24 },
-        style: { width: 420 },
-        data: { receipt: turn.receipt, answerId: turn.answerId, onOpenChat },
-      });
-      edges.push({
-        id: `${ansId}-${tryId}`,
-        source: ansId,
-        sourceHandle: "try",
-        target: tryId,
-        targetHandle: "in",
-        type: "flow",
-        data: { straight: true, dashed: true, stroke: "rgba(255,255,255,.28)" },
-      });
-    }
-
-    branches.forEach((branch, index) => {
-      const bId = `branch-${turn.id}-${branch.key}`;
-      nodes.push({
-        id: bId,
-        type: "branch",
-        position: { x: BRANCH_X, y: ansY + index * 88 },
-        style: { width: 190 },
-        data: { branch },
-      });
-      edges.push({
-        id: `${ansId}-${bId}`,
-        source: ansId,
-        sourceHandle: "branch",
-        target: bId,
-        targetHandle: "in",
-        type: "flow",
-        data: { dashed: true, stroke: "rgba(255,255,255,.28)" },
-      });
-    });
-
-    if (turnIndex > 0) {
-      const prevQId = `q-${turns[turnIndex - 1]!.id}`;
-      edges.push({
-        id: `${prevQId}-${qId}`,
-        source: prevQId,
-        sourceHandle: "next",
-        target: qId,
-        targetHandle: "prev",
-        type: "flow",
-        data: { straight: true, dashed: true, stroke: "rgba(255,255,255,.16)" },
-      });
-    }
-
-    cursorY += turnH + 72;
+  nodes.push({
+    id: ansId, type: "answer", position: { x: ansX, y: 0 }, origin,
+    style: { width: 370 }, data: {},
   });
 
+  if (hasTry) {
+    const tryId = `try-${turnId}`;
+    nodes.push({
+      id: tryId, type: "try", position: { x: ansX, y: 155 },
+      style: { width: 370 }, data: {},
+    });
+    edges.push({
+      id: `${ansId}-${tryId}`, source: ansId, sourceHandle: "try", target: tryId, targetHandle: "in",
+      type: "flow", data: { straight: true, dashed: true, stroke: "rgba(255,255,255,.28)" },
+    });
+  }
+
+  for (let index = 0; index < branchCount; index++) {
+    const id = `branch-${turnId}-${index}`;
+    nodes.push({
+      id, type: "branch", origin, position: { x: ansX + 428, y: (index - (branchCount - 1) / 2) * 104 },
+      style: { width: 190 }, data: { branchIndex: index },
+    });
+    edges.push({
+      id: `${ansId}-${id}`, source: ansId, sourceHandle: "branch", target: id, targetHandle: "in",
+      type: "flow", data: { dashed: true, stroke: "rgba(255,255,255,.28)" },
+    });
+  }
   return { nodes, edges };
 }
 
-function FlowCanvas({ fit, onOpenChat }: { fit: boolean; onOpenChat?: (messageId: string) => void }) {
+function FlowCanvas({ turn, onInspect, onOpenChat }: {
+  turn: FlowTurn;
+  onInspect: () => void;
+  onOpenChat?: (messageId: string) => void;
+}) {
+  const { fitView } = useReactFlow();
+  const { id: turnId, running } = turn;
+  const receipt = running ? null : turn.receipt;
+  const branches = branchesOf(receipt, turn.answerId, onOpenChat);
+  const branchCount = branches.length;
+  const hasWork = running || turn.steps.length > 0;
+  const hasTry = (receipt?.hypothetical?.amount_paise ?? 0) > 0;
+  // Replacing node objects clears React Flow's measurements and hides the nodes until remeasured.
+  const { nodes, edges } = useMemo(
+    () => buildGraph({ turnId, hasWork, hasTry, branchCount }),
+    [turnId, hasWork, hasTry, branchCount],
+  );
+
+  const fitLayout = useEffectEvent(() => { void fitView(FLOW_FIT); });
+  useEffect(() => {
+    fitLayout();
+  }, [nodes]);
+
+  return (
+    <FlowNodeContent.Provider value={{ turn, receipt, branches, onInspect, onOpenChat }}>
+      <div className="flow-shell flow-graph" data-running={running}>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={NODE_TYPES}
+          edgeTypes={EDGE_TYPES}
+          proOptions={{ hideAttribution: true }}
+          fitView
+          fitViewOptions={FLOW_FIT}
+          minZoom={0.35}
+          maxZoom={1.6}
+          nodesDraggable={false}
+          nodesConnectable={false}
+          elementsSelectable={false}
+          panOnScroll
+          zoomOnPinch
+          aria-label="Selected turn, as a graph"
+        >
+          <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="rgba(255, 255, 255, 0.08)" />
+          <Controls position="top-right" orientation="horizontal" showInteractive={false} fitViewOptions={FLOW_FIT} />
+        </ReactFlow>
+      </div>
+    </FlowNodeContent.Provider>
+  );
+}
+
+export function FlowView({ composer, onOpenChat }: { composer: ReactNode; onOpenChat?: (messageId: string) => void }) {
   const messages = useAuiState((state) => state.thread.messages) as unknown as readonly Message[];
   const running = useAuiState((state) => state.thread.isRunning);
   const turns = useMemo(() => toTurns(messages, running), [messages, running]);
-  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 860px)").matches);
-  const { fitView } = useReactFlow();
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 900px)").matches);
+  const [selection, setSelection] = useState<{ turnId: string; latestId: string } | null>(null);
+  const [inspectId, setInspectId] = useState<string | null>(null);
+  const pickerId = useId();
+  const layout = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const query = window.matchMedia("(max-width: 860px)");
+    const query = window.matchMedia("(max-width: 900px)");
     const update = () => setCompact(query.matches);
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
   }, []);
 
-  const { nodes, edges } = useMemo(() => buildGraph(turns, onOpenChat), [turns, onOpenChat]);
-
-  useEffect(() => {
-    if (!compact && nodes.length > 0) {
-      void fitView({ padding: 0.16, duration: reducedMotion ? 0 : 220 });
-    }
-  }, [fit, compact, nodes.length, fitView, reducedMotion]);
-
-  if (!turns.length) {
+  const latest = turns.at(-1);
+  const selected = selection && selection.latestId === latest?.id
+    ? turns.find((turn) => turn.id === selection.turnId)
+    : undefined;
+  const turn = selected ?? latest;
+  const footer = <div className="flow-composer">{composer}</div>;
+  if (!latest || !turn) {
     return (
-      <div className="flow-empty">
-        <Orb size={56} />
-        <p>Ask something in Chat and its work shows up here as a graph.</p>
+      <div className="flow-layout">
+        <div className="flow-empty"><Orb size={56} /><p>Send a message to see its flow.</p></div>
+        {footer}
       </div>
     );
   }
 
-  if (compact) {
-    return (
-      <div className="flow-mobile" aria-label="The agent's work, as a list">
-        {turns.map((turn) => {
-          const branches = branchesOf(turn.receipt, turn.answerId, onOpenChat);
-          return (
-            <section key={turn.id} className="flow-mobile-turn">
-              <QuestionCard turn={turn} />
-              {turn.steps.map((step) => (
-                <StepCard key={step.id} step={step} />
-              ))}
-              <AnswerCard turn={turn} onOpenChat={onOpenChat} />
-              {branches.map((branch) => (
-                <button key={branch.key} type="button" className="flow-branch" onClick={branch.run}>
-                  <small>{branch.kind}</small>
-                  <b>{branch.text}</b>
-                </button>
-              ))}
-            </section>
-          );
-        })}
-      </div>
-    );
-  }
+  const inspect = () => setInspectId(turn.id);
+  const closeInspector = () => {
+    setInspectId(null);
+    layout.current?.focus();
+  };
+  const turnLabel = (item: FlowTurn) => displayText(firstSentence(item.question || item.file || "Attachment"));
+  const receipt = turn.running ? null : turn.receipt;
 
   return (
-    <div className="flow-shell flow-graph">
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={NODE_TYPES}
-        edgeTypes={EDGE_TYPES}
-        proOptions={{ hideAttribution: true }}
-        fitView
-        fitViewOptions={{ padding: 0.16 }}
-        minZoom={0.35}
-        maxZoom={1.6}
-        nodesDraggable={false}
-        nodesConnectable={false}
-        elementsSelectable={false}
-        panOnScroll
-        zoomOnPinch
-        aria-label="The agent's work, as a graph"
-      >
-        <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="rgba(255, 255, 255, 0.08)" />
-        <Controls showInteractive={false} />
-        <MiniMap
-          className="flow-minimap"
-          pannable
-          zoomable
-          maskColor="rgba(14, 15, 12, 0.68)"
-          nodeColor={(node) => {
-            if (node.type === "question") return COBALT;
-            if (node.type === "answer" && (node.data as AnswerNodeData).hasVerdict) return LIME;
-            if (node.type === "branch") return "transparent";
-            return "#282b23";
-          }}
-          nodeStrokeColor={(node) => (node.type === "branch" ? "rgba(255,255,255,0.35)" : "transparent")}
-        />
-      </ReactFlow>
+    <div className="flow-layout" ref={layout} tabIndex={-1}>
+      {turns.length > 1 && (
+        <div className="flow-turn-picker">
+          <label htmlFor={pickerId}>Turn</label>
+          <select id={pickerId} value={selected?.id ?? ""} onChange={(event) => {
+            setSelection({ turnId: event.target.value, latestId: latest.id });
+            setInspectId(null);
+          }}>
+            <option value="">Latest · {turnLabel(latest)}</option>
+            {turns.slice(0, -1).reverse().map((item) => (
+              <option key={item.id} value={item.id}>{turnLabel(item)}</option>
+            ))}
+          </select>
+        </div>
+      )}
+      {inspectId === turn.id ? (
+        <WorkInspector key={turn.id} turn={turn} onClose={closeInspector} onOpenChat={onOpenChat} />
+      ) : compact ? (
+        <div className="flow-mobile" aria-label="Selected turn, as a list">
+          <section className="flow-mobile-turn">
+            <QuestionCard turn={turn} />
+            {(turn.running || turn.steps.length > 0) && <WorkCard steps={turn.steps} onInspect={inspect} />}
+            <AnswerCard turn={turn} onOpenChat={onOpenChat} />
+            {receipt && <TryCard receipt={receipt} answerId={turn.answerId} onOpenChat={onOpenChat} />}
+            {branchesOf(receipt, turn.answerId, onOpenChat).map((branch) => (
+              <button key={branch.key} type="button" className="flow-branch" onClick={branch.run}>
+                <small>{branch.kind}</small>
+                <b>{branch.text}</b>
+              </button>
+            ))}
+          </section>
+        </div>
+      ) : (
+        <ReactFlowProvider key={turn.id}>
+          <FlowCanvas turn={turn} onInspect={inspect} onOpenChat={onOpenChat} />
+        </ReactFlowProvider>
+      )}
+      {footer}
     </div>
-  );
-}
-
-export function FlowView({ fit = false, onOpenChat }: { fit?: boolean; onOpenChat?: (messageId: string) => void }) {
-  return (
-    <ReactFlowProvider>
-      <FlowCanvas fit={fit} onOpenChat={onOpenChat} />
-    </ReactFlowProvider>
   );
 }

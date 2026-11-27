@@ -333,9 +333,6 @@ export function Thread({ components = {}, autoFocus = true }: ThreadProps) {
         className="aui-root aui-thread-root bg-background flex h-full flex-col"
         style={{
           ["--thread-max-width" as string]: "44rem",
-          ["--composer-bg" as string]: "var(--surface-2)",
-          ["--composer-radius" as string]: "22px",
-          ["--composer-padding" as string]: "8px",
         }}
       >
         <ThreadPrimitive.Viewport
@@ -379,7 +376,7 @@ export function Thread({ components = {}, autoFocus = true }: ThreadProps) {
             </div>
             <ThreadPrimitive.ViewportFooter className={`aui-thread-viewport-footer flex flex-col gap-4 bg-background pb-4 ${empty ? "" : "sticky bottom-0 mt-auto"}`}>
               <ThreadFollowupSuggestions />
-              <Composer autoFocus={autoFocus} />
+              <ThreadComposer autoFocus={autoFocus} components={components} />
               {WelcomeAfter && (
                 <AuiIf condition={isEmpty}>
                   <WelcomeAfter />
@@ -583,11 +580,20 @@ function AssistantMessage() {
   );
 }
 
-function Composer({ autoFocus }: { autoFocus: boolean }) {
-  const { ComposerExtra, ComposerCancel, ComposerStatus } =
-    useContext(Components);
+export function ThreadComposer({ autoFocus = false, components = {} }: {
+  autoFocus?: boolean;
+  components?: Pick<ThreadComponents, "ComposerExtra" | "ComposerCancel" | "ComposerStatus">;
+}) {
+  const { ComposerExtra, ComposerCancel, ComposerStatus } = components;
   return (
-    <ComposerPrimitive.Root className="aui-composer-root relative flex w-full flex-col">
+    <ComposerPrimitive.Root
+      className="aui-composer-root relative flex w-full flex-col"
+      style={{
+        ["--composer-bg" as string]: "var(--surface-2)",
+        ["--composer-radius" as string]: "22px",
+        ["--composer-padding" as string]: "8px",
+      }}
+    >
       <ComposerPrimitive.AttachmentDropzone asChild>
         <div
           data-slot="aui_composer-shell"
