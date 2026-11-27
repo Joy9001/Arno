@@ -1,8 +1,15 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import {
+  AssistantRuntimeProvider,
+  MessagePrimitive,
+  ThreadPrimitive,
+  useExternalStoreRuntime,
+  type ThreadMessageLike,
+} from "@assistant-ui/react";
 import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
-import { ChatToolFallback } from "./parts";
+import { ChatDataRenderers, ChatToolFallback } from "./parts";
 import { ChatSurfaceContext } from "./surface";
 
 vi.mock("../api", () => ({
@@ -24,6 +31,44 @@ function pending(respondToApproval: (answer: { approved: boolean }) => Promise<v
     respondToApproval,
   } as unknown as Props;
 }
+
+it("shows the latest import panel once while keeping a different statement accessible", async () => {
+  const card = (importId: string) => ({
+    type: "data" as const,
+    name: "card",
+    data: { card: "import", import_id: importId },
+  });
+  const messages: ThreadMessageLike[] = [
+    { id: "older", role: "assistant", content: [card("savings")] },
+    { id: "newer", role: "assistant", content: [card("savings"), card("savings"), card("current")] },
+  ];
+  vi.mocked(api).mockImplementation(async (path) =>
+    path === "/api/accounts"
+      ? { accounts: [] }
+      : { import_id: path.split("/").at(-1), status: "needs_password", lines: [] },
+  );
+
+  function Chat() {
+    const runtime = useExternalStoreRuntime({
+      messages,
+      convertMessage: (message: ThreadMessageLike) => message,
+      onNew: async () => {},
+    });
+    return (
+      <AssistantRuntimeProvider runtime={runtime}>
+        <ChatDataRenderers />
+        <ThreadPrimitive.Messages>{() => <MessagePrimitive.Parts />}</ThreadPrimitive.Messages>
+      </AssistantRuntimeProvider>
+    );
+  }
+
+  render(<Chat />);
+  expect(await screen.findAllByPlaceholderText("Statement password")).toHaveLength(2);
+  const importReads = vi.mocked(api).mock.calls
+    .map(([path]) => path)
+    .filter((path) => path.startsWith("/api/imports/"));
+  expect(importReads.sort()).toEqual(["/api/imports/current", "/api/imports/savings"]);
+});
 
 describe("a pending confirm card", () => {
   beforeEach(() => {

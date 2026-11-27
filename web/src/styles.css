@@ -559,47 +559,6 @@ a.button {
 
 /* Shared page primitives ---------------------------------------------------------------- */
 
-.summary-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  margin: 0 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-  overflow: hidden;
-}
-
-.summary-cell {
-  padding: 12px 16px;
-  border-right: 1px solid var(--line-soft);
-}
-
-.summary-cell:last-child {
-  border-right: 0;
-}
-
-.summary-cell span {
-  display: block;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--sub);
-}
-
-.summary-cell strong {
-  display: block;
-  margin-top: 4px;
-  font-size: 22px;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-  font-variant-numeric: tabular-nums;
-}
-
-.summary-cell p {
-  margin: 3px 0 0;
-  font-size: 12px;
-  color: var(--ter);
-}
-
 .section-head {
   display: flex;
   flex-wrap: wrap;
@@ -1193,6 +1152,86 @@ button.chip.reducible {
   margin-top: 8px;
 }
 
+.action-receipts {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow: clip;
+}
+
+.action-receipts > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: inherit;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.action-receipts > summary::-webkit-details-marker {
+  display: none;
+}
+
+@media (hover: hover) {
+  .action-receipts > summary:hover {
+    background: var(--surface-2);
+  }
+}
+
+.action-receipts > summary:focus-visible {
+  outline-offset: -3px;
+}
+
+.action-receipts > summary svg {
+  flex-shrink: 0;
+  color: var(--sub);
+}
+
+.action-receipts[open] > summary svg {
+  rotate: 90deg;
+}
+
+.action-receipts > .chat-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 12px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.action-receipts > .chat-card p {
+  margin: 4px 0 0;
+}
+
+.action-receipts > .chat-card .action-receipt-count,
+.action-receipts > .chat-card [role="status"] {
+  color: var(--sub);
+  font-size: 13px;
+}
+
+.action-receipts > .chat-card > button {
+  min-height: 44px;
+  margin: 0;
+}
+
+.action-receipts > .chat-card > [role="alert"] {
+  grid-column: 1 / -1;
+  color: var(--red);
+}
+
 .metric-hero {
   display: grid;
   justify-items: start;
@@ -1608,14 +1647,6 @@ button.citation:hover {
 
   .ask-link {
     min-height: 40px;
-  }
-
-  .summary-strip {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .summary-cell:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
   }
 
   .movement {

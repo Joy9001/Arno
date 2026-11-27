@@ -1,5 +1,5 @@
 import { useContext, useState, type ReactNode } from "react";
-import { ArrowUpRight, Check, Play } from "lucide-react";
+import { ArrowUpRight, Check, ChevronRight, Play } from "lucide-react";
 import { errorMessage } from "../api";
 import { formatDate, formatPaise, percent } from "../format";
 import { Busy } from "../Loading";
@@ -132,6 +132,13 @@ function cashGate(cash: CashQuality): string {
   }.`;
 }
 
+function missedDueDate(item: NotificationItem): string | null {
+  const date = item.data.expected_date;
+  return item.kind === "missed_recurring" && typeof date === "string" && date
+    ? formatDate(date)
+    : null;
+}
+
 /** What the agent noticed, from `/api/home`. Every figure is a field of that payload. */
 export function NoticedView({
   data,
@@ -155,35 +162,89 @@ export function NoticedView({
   const holds = projection.floor_probability >= projection.floor_threshold;
   const low = lowAmount(projection);
   const safeLine = <SafeToSpend payload={projection} />;
-  const unread = data.needs_you.filter((item) => !item.read_at).slice(0, 2);
+  const unread = data.needs_you.filter((item) => !item.read_at);
   const forecast = readiness.ready && cashKnown;
-  const unreadCards = unread.map((item) => (
-          <article key={item.id} className={item.kind === "reminder" ? "ask-card due" : "ask-card"}>
-            <span className="ask-card-k">{KIND_LABELS[item.kind] ?? item.kind.replaceAll("_", " ")}</span>
-            <strong className="ask-card-title">{item.title}</strong>
-            {item.kind === "price_change" && <PriceChange item={item} />}
-            <div className="ask-card-actions">
-              <button
-                type="button"
-                className="pill-button light"
-                disabled={busy === item.id}
-                onClick={() => onAct(item, true)}
-              >
-                {busy === item.id ? <Busy /> : <ArrowUpRight size={14} aria-hidden="true" />}
-                {item.kind === "new_subscription" ? "Decide" : "Open"}
-              </button>
-              <button
-                type="button"
-                className="pill-button"
-                disabled={busy === item.id}
-                onClick={() => onAct(item, false)}
-              >
-                <Check size={14} aria-hidden="true" />
-                Mark read
-              </button>
-            </div>
-          </article>
-  ));
+  const groups = new Map<string, [NotificationItem, ...NotificationItem[]]>();
+  for (const item of unread) {
+    const schedule = item.data.schedule_id;
+    const key = item.kind === "missed_recurring" && typeof schedule === "string" && schedule
+      ? `schedule:${schedule}`
+      : `notification:${item.id}`;
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+
+  const actions = (item: NotificationItem, date?: string) => (
+    <div className="ask-card-actions">
+      <button
+        type="button"
+        className="pill-button light"
+        aria-label={date ? `Open alert for ${date}` : undefined}
+        disabled={busy === item.id}
+        onClick={() => onAct(item, true)}
+      >
+        {busy === item.id ? <Busy /> : <ArrowUpRight size={14} aria-hidden="true" />}
+        {item.kind === "new_subscription" ? "Decide" : "Open"}
+      </button>
+      <button
+        type="button"
+        className="pill-button"
+        aria-label={date ? `Mark alert for ${date} as read` : undefined}
+        disabled={busy === item.id}
+        onClick={() => onAct(item, false)}
+      >
+        <Check size={14} aria-hidden="true" />
+        Mark read
+      </button>
+    </div>
+  );
+
+  const unreadCards = [...groups].slice(0, 2).map(([key, items]) => {
+    const [item] = items;
+    if (items.length === 1) {
+      const date = missedDueDate(item);
+      return (
+        <article key={key} className={item.kind === "reminder" ? "ask-card due" : "ask-card"}>
+          <span className="ask-card-k">{KIND_LABELS[item.kind] ?? item.kind.replaceAll("_", " ")}</span>
+          <strong className="ask-card-title">{item.title}</strong>
+          {date && <p>Due {date}</p>}
+          {item.kind === "price_change" && <PriceChange item={item} />}
+          {actions(item)}
+        </article>
+      );
+    }
+    const merchant = item.data.merchant;
+    const dates = items.map(missedDueDate);
+    return (
+      <details key={key} className="ask-card ask-alert-stack">
+        <summary>
+          <span className="ask-alert-heading">
+            <span className="ask-card-k">Missed recurring charge</span>
+            <span className="ask-alert-count" aria-live="polite">{items.length} unread</span>
+          </span>
+          <strong className="ask-card-title">{typeof merchant === "string" && merchant ? merchant : item.title}</strong>
+          <span className="ask-alert-dates">{dates.flatMap((date) => date ? [date.replace(/ \d{4}$/, "")] : []).join(" · ")}</span>
+          <span className="ask-alert-toggle">
+            <ChevronRight size={15} aria-hidden="true" />
+            <span className="ask-alert-closed">Review alerts</span>
+            <span className="ask-alert-open">Hide alerts</span>
+          </span>
+        </summary>
+        <ul className="ask-alert-list">
+          {items.map((alert, index) => {
+            const date = dates[index];
+            return (
+              <li key={alert.id}>
+                <strong>{date ?? "Due date unavailable"}</strong>
+                {actions(alert, date ?? undefined)}
+              </li>
+            );
+          })}
+        </ul>
+      </details>
+    );
+  });
 
   if (notificationsOnly) {
     return unread.length ? (
@@ -201,7 +262,7 @@ export function NoticedView({
   return (
     <section className="ask-noticed" aria-label="What I noticed">
       <p className="ask-noticed-head">
-        <Orb size={16} />I noticed {unread.length ? `${unread.length + 2} things` : "two things"}
+        <Orb size={16} />I noticed {unreadCards.length ? `${unreadCards.length + 2} things` : "two things"}
       </p>
       {error && (
         <p className="ask-noticed-error" role="alert">

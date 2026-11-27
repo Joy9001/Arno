@@ -34,7 +34,7 @@ import {
   type PartState,
   type ToolCallMessagePartComponent,
 } from "@assistant-ui/react";
-import { ArrowUp, Copy, Mic, Play, Square } from "lucide-react";
+import { ArrowUp, ChevronRight, Copy, Mic, Play, Square } from "lucide-react";
 import {
   createContext,
   useContext,
@@ -151,10 +151,17 @@ export const runActivityStartsAt = (parts: readonly PartState[]): number =>
     -1,
   );
 
+const RECEIPT_LABELS = {
+  correction: ["correction result", "correction results"],
+  setup: ["setup change", "setup changes"],
+  preference: ["memory", "memories"],
+} as const;
+type ReceiptKind = keyof typeof RECEIPT_LABELS;
+
 /**
  * Where each part of a run goes: commentary, reasoning, and routine tools fold into the one
  * disclosure; a decision or broken step stays in `attention`; and the answer, grounded widgets,
- * and data cards stay visible below.
+ * and data cards stay visible below. Receipts of the same kind share a disclosure.
  */
 export const classifyParts = (
   parts: readonly PartState[],
@@ -162,8 +169,10 @@ export const classifyParts = (
 ) => {
   const activity: number[] = [];
   const attention: number[] = [];
-  const visible: number[] = [];
+  const visible: (number | ReceiptKind)[] = [];
+  const receipts: Record<ReceiptKind, number[]> = { correction: [], setup: [], preference: [] };
   parts.forEach((part, index) => {
+    const data: unknown = part.type === "data" && part.name === "card" ? part.data : null;
     if (part.type === "tool-call") {
       if (isAttentionTool(part)) attention.push(index);
       else if (hasStandaloneWidget(part.toolName, part.result))
@@ -173,11 +182,20 @@ export const classifyParts = (
       activity.push(index);
     } else if (part.type === "text" && index < answerFrom) {
       activity.push(index);
+    } else if (
+      data !== null &&
+      typeof data === "object" &&
+      "card" in data &&
+      (data.card === "correction" || data.card === "setup" || data.card === "preference")
+    ) {
+      const kind = data.card;
+      if (receipts[kind].length === 0) visible.push(kind);
+      receipts[kind].push(index);
     } else {
       visible.push(index);
     }
   });
-  return { activity, attention, visible };
+  return { activity, attention, visible, receipts };
 };
 
 type RunTiming = { startedAt: number; completedAt?: number };
@@ -465,7 +483,7 @@ function AssistantMessage() {
     () => runActivityStartsAt(messageParts),
     [messageParts],
   );
-  const { activity, attention, visible } = useMemo(
+  const { activity, attention, visible, receipts } = useMemo(
     () => classifyParts(messageParts, answerFrom),
     [messageParts, answerFrom],
   );
@@ -517,20 +535,32 @@ function AssistantMessage() {
     >
       <div ref={runRef} className="aui-assistant-message-content">
         {(() => {
-          const byIndex = (indices: readonly number[]) =>
-            indices.map((index) => (
-              <MessagePrimitive.PartByIndex
-                key={index}
-                index={index}
-                components={components}
-              />
-            ));
-          const shown = byIndex(visible);
+          const renderPart = (index: number) => (
+            <MessagePrimitive.PartByIndex
+              key={index}
+              index={index}
+              components={components}
+            />
+          );
+          const shown = visible.map((part) => {
+            if (typeof part === "number") return renderPart(part);
+            const indices = receipts[part];
+            const [singular, plural] = RECEIPT_LABELS[part];
+            return (
+              <details key={part} className="action-receipts">
+                <summary>
+                  <ChevronRight size={15} aria-hidden="true" />
+                  {indices.length} {indices.length === 1 ? singular : plural}
+                </summary>
+                {indices.map(renderPart)}
+              </details>
+            );
+          });
           const waiting =
             attention.length > 0 ? (
               <div className="flex flex-col gap-2.5">
                 {pendingIds.length >= 2 && <BatchApprovalBar toolCallIds={pendingIds} />}
-                {byIndex(attention)}
+                {attention.map(renderPart)}
               </div>
             ) : undefined;
           if (activity.length === 0) {

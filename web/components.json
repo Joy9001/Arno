@@ -19,6 +19,7 @@
     "hooks": "@/hooks"
   },
   "registries": {
-    "@assistant-ui": "https://r.assistant-ui.com/styles/{style}/{name}.json"
+    "@assistant-ui": "https://r.assistant-ui.com/styles/{style}/{name}.json",
+    "@react-bits": "https://reactbits.dev/r/{name}.json"
   }
 }

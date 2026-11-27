@@ -317,13 +317,15 @@ h3 {
 }
 
 .ask-card {
+  --ask-card-radius: 26px;
   position: relative;
   display: flex;
   flex-direction: column;
+  gap: 8px;
   min-height: 210px;
   padding: 20px;
   overflow: hidden;
-  border-radius: 26px;
+  border-radius: var(--ask-card-radius);
   background: var(--surface);
 }
 
@@ -345,11 +347,11 @@ h3 {
 .ask-card-k {
   font-size: 13px;
   font-weight: 700;
+  line-height: 24px;
   opacity: 0.75;
 }
 
 .ask-card-fig {
-  margin-top: auto;
   font-size: clamp(24px, 2.4vw, 38px);
   overflow-wrap: anywhere;
   font-weight: 800;
@@ -365,7 +367,6 @@ h3 {
 }
 
 .ask-card-title {
-  margin-top: auto;
   font-size: 19px;
   font-weight: 800;
   line-height: 1.2;
@@ -379,15 +380,137 @@ h3 {
   line-height: 1.35;
 }
 
+.ask-card > p,
+.ask-card > .safe-notes {
+  margin: 0;
+}
+
 .ask-card > .pill-button,
-.ask-card-actions {
-  margin-top: 14px;
+.ask-card > .ask-card-actions {
+  margin-top: auto;
 }
 
 .ask-card-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.ask-cards:has(> .ask-alert-stack:not([open])) {
+  padding-bottom: 12px;
+}
+
+.ask-alert-stack {
+  min-width: 0;
+  padding: 0;
+  gap: 0;
+  overflow: visible;
+  isolation: isolate;
+  background: transparent;
+}
+
+.ask-alert-stack:not([open])::before,
+.ask-alert-stack:not([open])::after {
+  position: absolute;
+  z-index: -1;
+  inset: 10px 9px -6px;
+  border: 1px solid var(--line);
+  border-radius: inherit;
+  background: var(--surface-2);
+  content: "";
+  pointer-events: none;
+}
+
+.ask-alert-stack:not([open])::before {
+  inset: 18px 18px -12px;
+  background: var(--surface);
+}
+
+.ask-alert-stack > summary {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  padding: 19px;
+  border: 1px solid var(--line);
+  border-radius: var(--ask-card-radius);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+  list-style: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: color-mix(in srgb, var(--lime) 12%, transparent);
+}
+
+.ask-alert-stack > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ask-alert-stack > summary:focus-visible {
+  outline-offset: -3px;
+}
+
+@media (hover: hover) {
+  .ask-alert-stack > summary:hover { background: var(--surface-2); }
+}
+
+.ask-alert-heading,
+.ask-alert-toggle,
+.ask-alert-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.ask-alert-heading,
+.ask-alert-list > li {
+  justify-content: space-between;
+}
+
+.ask-alert-count {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.ask-alert-stack .ask-card-title {
+  font-size: clamp(22px, 2vw, 26px);
+}
+
+.ask-alert-dates { color: var(--sub); font-size: 13px; }
+.ask-alert-toggle { color: var(--lime); font-weight: 700; }
+
+.ask-alert-stack:not([open]) .ask-alert-toggle { margin-top: auto; }
+.ask-alert-stack:not([open]) .ask-alert-open,
+.ask-alert-stack[open] :is(.ask-alert-closed, .ask-alert-dates) { display: none; }
+.ask-alert-stack[open] .ask-alert-toggle > svg { rotate: 90deg; }
+
+.ask-alert-stack[open] {
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.ask-alert-stack[open] > summary {
+  flex: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: calc(var(--ask-card-radius) - 1px) calc(var(--ask-card-radius) - 1px) 0 0;
+}
+
+.ask-alert-list {
+  margin: 0;
+  padding: 0 11px;
+  list-style: none;
+}
+
+.ask-alert-list > li { padding: 8px 0; }
+.ask-alert-list > li + li { border-top: 1px solid var(--line); }
+.ask-alert-list .pill-button { padding-inline: 9px; }
+
+@media (pointer: coarse) {
+  .ask-alert-list .pill-button { min-height: 44px; }
 }
 
 .ask-recap-thumb {
@@ -432,6 +555,10 @@ h3 {
   font-size: 12px;
   font-weight: 400;
   color: var(--sub);
+}
+
+.ask-card.due .safe-notes :is(summary, .projection-list) {
+  color: inherit;
 }
 
 /* Pill buttons, the shared control */

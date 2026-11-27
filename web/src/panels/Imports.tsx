@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog } from "radix-ui";
 import {
   AlertCircle,
+  ChevronRight,
   CircleCheck,
   FileUp,
   MessageCircle,
@@ -25,7 +26,7 @@ import type {
 import { useApi } from "../useApi";
 import "./Activity.css";
 
-const LINE_PAGE_SIZE = 25;
+const LINE_PAGE_SIZE = 10;
 const HISTORY_PAGE_SIZE = 25;
 
 type ImportHistoryPage = ImportList & { next_cursor: string | null };
@@ -103,17 +104,18 @@ function Pager({
   first: number;
   last: number;
   total: number;
-  noun: string;
+  noun: "line" | "row";
   onPage: (page: number) => void;
   compact?: boolean;
 }) {
-  return <ActivityPager label={`${noun} pages`} compact={compact}
-    info={<>{total === 0 ? `0 ${noun}` : `${first}–${last} of ${total} ${noun}`} · page {page + 1} of {pageCount}</>}
+  const count = total === 1 ? "1 " + noun : `${total} ${noun}s`;
+  return <ActivityPager label={`${noun}s pages`} compact={compact}
+    info={<>{total > 1 ? `${first}–${last} of ${count}` : count} · page {page + 1} of {pageCount}</>}
     previousDisabled={page === 0} nextDisabled={page >= pageCount - 1}
     onPrevious={() => onPage(page - 1)} onNext={() => onPage(page + 1)} />;
 }
 
-function LineTable({ detail }: { detail: ImportRecord }) {
+function LineTable({ detail, initiallyOpen }: { detail: ImportRecord; initiallyOpen: boolean }) {
   const [filter, setFilter] = useState("all");
   const [page, setPage] = useState(0);
   const lines = detail.lines.filter((line) => lineMatchesFilter(line, filter));
@@ -123,28 +125,28 @@ function LineTable({ detail }: { detail: ImportRecord }) {
   const rows = lines.slice(firstIndex, firstIndex + LINE_PAGE_SIZE);
 
   return (
-    <section aria-labelledby="import-lines-heading">
-      <div className="act-lines-head">
-        <h3 id="import-lines-heading">Statement lines</h3>
-        <div className="act-lines-controls">
-          <label>
-            Show
-            <select
-              value={filter}
-              onChange={(event) => {
-                setFilter(event.target.value);
-                setPage(0);
-              }}
-            >
-              {LINE_FILTERS.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <span className="fine">{detail.lines.length} rows in this statement</span>
-        </div>
+    <details className="act-statement-lines" open={initiallyOpen}>
+      <summary>
+        <ChevronRight size={15} aria-hidden="true" />
+        Statement lines
+      </summary>
+      <div className="act-lines-controls act-top-gap">
+        <label>
+          Show
+          <select
+            value={filter}
+            onChange={(event) => {
+              setFilter(event.target.value);
+              setPage(0);
+            }}
+          >
+            {LINE_FILTERS.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {rows.length === 0 ? (
@@ -224,13 +226,13 @@ function LineTable({ detail }: { detail: ImportRecord }) {
             first={firstIndex + 1}
             last={firstIndex + rows.length}
             total={lines.length}
-            noun="lines"
+            noun="line"
             onPage={setPage}
             compact
           />
         </>
       )}
-    </section>
+    </details>
   );
 }
 
@@ -650,7 +652,7 @@ function LoggedElsewhere({
           first={safePage * 10 + 1}
           last={safePage * 10 + visible.length}
           total={rows.length}
-          noun="rows"
+          noun="row"
           onPage={setPage}
           compact
         />
@@ -1462,28 +1464,13 @@ export function ImportsPanel({
               )}
 
               {selected.counts && (
-                <div className="summary-strip">
-                  <div className="summary-cell">
-                    <span>Rows</span>
-                    <strong>{selected.lines.length}</strong>
-                  </div>
-                  <div className="summary-cell">
-                    <span>New</span>
-                    <strong>{selected.counts.new}</strong>
-                  </div>
-                  <div className="summary-cell">
-                    <span>Matched</span>
-                    <strong>{selected.counts.certain}</strong>
-                  </div>
-                  <div className="summary-cell">
-                    <span>Needs review</span>
-                    <strong>{decisions}</strong>
-                  </div>
-                  <div className="summary-cell">
-                    <span>Logged elsewhere</span>
-                    <strong>{selected.counts.logged_not_on_statement}</strong>
-                  </div>
-                </div>
+                <dl className="act-import-counts">
+                  <div><dt>Rows</dt><dd>{selected.lines.length}</dd></div>
+                  <div><dt>New</dt><dd>{selected.counts.new}</dd></div>
+                  <div><dt>Matched</dt><dd>{selected.counts.certain}</dd></div>
+                  <div><dt>Needs review</dt><dd>{decisions}</dd></div>
+                  <div><dt>Logged elsewhere</dt><dd>{selected.counts.logged_not_on_statement}</dd></div>
+                </dl>
               )}
 
               {selected.status === "review" && decisions > 0 && (
@@ -1510,7 +1497,7 @@ export function ImportsPanel({
               )}
 
               {selected.lines.length > 0 && (
-                <LineTable key={selected.import_id} detail={selected} />
+                <LineTable key={selected.import_id} detail={selected} initiallyOpen={!reviewOnly} />
               )}
 
               {selected.closing_source_note && (

@@ -18,6 +18,7 @@ describe("classifyParts", () => {
       activity: [0],
       attention: [],
       visible: [1],
+      receipts: { correction: [], setup: [], preference: [] },
     });
   });
 
@@ -62,6 +63,7 @@ describe("classifyParts", () => {
       activity: [0, 1, 3, 5],
       attention: [4],
       visible: [2, 6, 7],
+      receipts: { correction: [], setup: [], preference: [] },
     });
   });
 
@@ -96,6 +98,31 @@ describe("classifyParts", () => {
       activity: [0, 1, 2],
       attention: [],
       visible: [3],
+      receipts: { correction: [], setup: [], preference: [] },
+    });
+  });
+
+  it("groups each kind of receipt at its first result while keeping imports and approvals visible", () => {
+    const parts = [
+      part({ type: "data", name: "card", data: { card: "correction", undo_id: "first" } }),
+      part({ type: "data", name: "card", data: { card: "import", import_id: "demo" } }),
+      part({ type: "data", name: "card", data: { card: "correction", undo_id: "second" } }),
+      part({ type: "data", name: "card", data: { card: "setup", undo_id: "setup" } }),
+      part({ type: "data", name: "card", data: { card: "preference", undo_id: "memory_1" } }),
+      part({ type: "data", name: "card", data: { card: "preference", undo_id: "memory_2" } }),
+      part({
+        type: "tool-call",
+        toolName: "correct_movement",
+        status: { type: "requires-action" },
+        approval: { id: "pending" },
+      }),
+      part({ type: "text", text: "One more correction needs your approval." }),
+    ];
+    expect(classifyParts(parts, runActivityStartsAt(parts))).toEqual({
+      activity: [],
+      attention: [6],
+      visible: ["correction", 1, "setup", "preference", 7],
+      receipts: { correction: [0, 2], setup: [3], preference: [4, 5] },
     });
   });
 

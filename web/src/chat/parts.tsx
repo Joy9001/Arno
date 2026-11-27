@@ -17,6 +17,7 @@ import {
   useAui,
   useAuiEvent,
   useAuiState,
+  type PartState,
   type ToolCallMessagePartComponent,
 } from "@assistant-ui/react";
 import { useAISDKError } from "@assistant-ui/ai-sdk";
@@ -49,30 +50,36 @@ function usePartIndex(): number | null {
 function CardData({ data }: { data: Record<string, unknown> }) {
   const messageId = useMessageId();
   const surface = useContext(ChatSurfaceContext);
-  const parts = useAuiState((state) => state.message.parts);
   const index = usePartIndex();
   const card = String(data.card ?? "");
+  const importId = card === "import" && typeof data.import_id === "string" ? data.import_id : null;
+  const isLatestImport = useAuiState(({ thread, message }) => {
+    if (importId === null) return false;
+    const matchesImport = (part: PartState) =>
+      part.type === "data" &&
+      part.name === "card" &&
+      typeof part.data === "object" &&
+      part.data !== null &&
+      "card" in part.data &&
+      part.data.card === "import" &&
+      "import_id" in part.data &&
+      part.data.import_id === importId;
+    // The panel fetches current state, so old references to this import would show the same form.
+    const latest = thread.messages.findLast((entry) =>
+      entry.parts.some(matchesImport),
+    );
+    if (latest?.id !== message.id) return false;
+    const last = message.parts.findLastIndex(matchesImport);
+    const lastPart = message.parts[last];
+    return index === null
+      ? lastPart?.type === "data" && lastPart.data === data
+      : index === last;
+  });
   const projection =
     card === "projection" ? parseProjectionReceipt(data) : null;
   if (projection) return <AffordabilityLab seed={projection} />;
-  if (card === "import" && typeof data.import_id === "string") {
-    const importId = data.import_id;
-    const last = parts.findLastIndex(
-      (part) =>
-        part.type === "data" &&
-        part.name === "card" &&
-        typeof part.data === "object" &&
-        part.data !== null &&
-        (part.data as Record<string, unknown>).card === "import" &&
-        (part.data as Record<string, unknown>).import_id === importId,
-    );
-    const lastPart = parts[last];
-    const isLast =
-      index === null
-        ? lastPart?.type === "data" && lastPart.data === data
-        : index === last;
-    if (!isLast) return null;
-    return <ImportReviewWidget importId={importId} />;
+  if (importId !== null) {
+    return isLatestImport ? <ImportReviewWidget importId={importId} /> : null;
   }
   if (
     [

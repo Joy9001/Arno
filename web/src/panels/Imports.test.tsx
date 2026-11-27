@@ -65,6 +65,53 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("keeps chat statement lines collapsed and paginates the filtered rows", async () => {
+  const detail: ImportRecord = {
+    ...record("imp_lines", "committed"),
+    reason: null,
+    counts: { new: 11, certain: 1, ambiguous: 0, ignored: 0, logged_not_on_statement: 0 },
+    lines: Array.from({ length: 12 }, (_, index) => ({
+      id: `line_${index}`,
+      date: "2026-10-01",
+      description: `Synthetic line ${index + 1}`,
+      amount_paise: -2500,
+      debit_paise: 2500,
+      credit_paise: null,
+      balance_paise: null,
+      upi_ref: null,
+      match_state: index === 11 ? "certain" : "new",
+      movement_id: null,
+      ledger_date: null,
+      counterparty: null,
+      suggested_transfer_account_id: null,
+      transfer_confirmed: false,
+      credit_kind: null,
+      credit_source_account_id: null,
+      credit_decision_required: false,
+      candidates: [],
+    })),
+  };
+  installFetch((url) => {
+    if (url === "/api/accounts") return respond({ accounts: [] });
+    if (url === "/api/imports/imp_lines") return respond(detail);
+    return undefined;
+  });
+
+  render(<ImportsPanel importId="imp_lines" reviewOnly />);
+  const summary = await screen.findByText("Statement lines");
+  expect(summary.parentElement?.hasAttribute("open")).toBe(false);
+  fireEvent.click(summary);
+
+  expect(screen.getByText("1–10 of 12 lines · page 1 of 2")).toBeTruthy();
+  expect(screen.queryByText("Synthetic line 11")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(screen.getByText("11–12 of 12 lines · page 2 of 2")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Show"), { target: { value: "matched" } });
+  expect(screen.getByText("1 line · page 1 of 1")).toBeTruthy();
+  expect(screen.getByText("Synthetic line 12")).toBeTruthy();
+  expect(screen.queryByText("Synthetic line 11")).toBeNull();
+});
+
 describe("the statement password card", () => {
   it("opens the same password flow in review-only mode without loading history", async () => {
     installFetch((url) => {
