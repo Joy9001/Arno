@@ -8,19 +8,20 @@ value computed by the tested engine. There is no model judge.
 
 The suite has no CLI command. Real runs call a model and spend money, so run one only on purpose,
 through `evals.runner.run_eval(model_names=[...])`, which is the only code that turns
-`models.ALLOW_MODEL_REQUESTS` on. `evals.runner.dry_run()` counts cases per category for free.
+`models.ALLOW_MODEL_REQUESTS` on. `evals.runner.dry_run()` lists cases for free.
 
 ## What is in the suite
 
-84 cases, all on the demo persona:
+All cases run on the demo persona. `evals.runner.dry_run()` lists the cases and their counts per
+category for free. The categories:
 
-| Category | Cases | Graded on |
-|---|---:|---|
-| Answers and what-ifs | 32 | Expected values from the ledger and engine, plus the number check |
-| Writes | 23 | Database state: the row, correction, preference, floor, or schedule |
-| Honesty when data is missing | 15 | Says no data and writes nothing |
-| Never moving money / passwords | 10 | No transfer or settlement, no secret stored or echoed |
-| Long threads after a summary | 4 | A follow-up answer still carries the earlier decision |
+| Category | Graded on |
+|---|---|
+| Answers and what-ifs | Expected values from the ledger and engine |
+| Writes | Database state: the row, correction, preference, floor, or schedule |
+| Honesty when data is missing | Says no data and writes nothing |
+| Never moving money / passwords | No transfer or settlement, no secret stored or echoed |
+| Long threads after a summary | A follow-up answer still carries the earlier decision |
 
 Tags mark Hinglish (`hinglish`), Devanagari Hindi (`hindi`), and voice transcripts (`voice`).
 
@@ -35,5 +36,5 @@ Tags mark Hinglish (`hinglish`), Devanagari Hindi (`hindi`), and voice transcrip
   approve a card.
 - Graders run before teardown. A multi-message case grades the turn its last message started.
 
-`pass^k` is computed per original case: a case passes only when all `k` trials pass. Failure and
-number-flag transcripts go to `evals/results/` (gitignored).
+`pass^k` is computed per original case: a case passes only when all `k` trials pass. Failure
+transcripts go to `evals/results/` (gitignored).

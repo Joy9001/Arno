@@ -1,19 +1,18 @@
 # The end-to-end driver
 
 `tests/e2e/driver.py` runs real user journeys against a real API process on a scratch database.
-Unit tests call the agent inside the test process, so they cannot do what a browser does: upload
-a statement, answer a confirm card, review and commit an import, or show the cards and tool calls
-a turn produced. This driver speaks the same HTTP the web app speaks, to a server it starts
-itself.
+Unit tests call the agent inside the test process, so they cannot upload a statement, answer a
+confirm card, or review and commit an import. This driver speaks the same HTTP the web app speaks,
+to a server it starts itself.
 
-It is for later end-to-end agents and for a developer checking a change by hand. It is not part of
-`pytest`; the model-free part is `tests/test_e2e_driver.py`.
+It is for a developer or agent checking a change by hand. It is not part of `pytest`; the model-free
+part is `tests/test_e2e_driver.py`.
 
 ## Start and stop
 
 ```bash
 export DATABASE_URL=postgresql://app:<pw>@127.0.0.1:5433/arno_e2e_test
-export AGENT_RO_PASSWORD=...  BACKUP_PASSWORD=...   # what the app needs to bootstrap
+export AGENT_RO_PASSWORD=...   # what the app needs to bootstrap
 uv run python -m tests.e2e.driver up --port 8123 --seed demo
 uv run python -m tests.e2e.driver down
 ```
@@ -33,11 +32,7 @@ first turn after it with `chat --new`: the state file keeps the previous run's t
 describes rows that no longer exist. To restart a server on the same database — a new port, or a
 different `CHAT_BASE_URL` read from the shell — run `up --keep`: it stops the server the state file
 records, leaves every row alone, and reuses the session. Without `--seed` or `--keep`, `up` only
-migrates and keeps the ledger too; `--keep` also stops the previous process so the port is free.
-
-```bash
-uv run python -m tests.e2e.driver up --port 8125 --keep
-```
+migrates and keeps the ledger too.
 
 ## Commands
 
@@ -59,96 +54,48 @@ uv run python -m tests.e2e.driver up --port 8125 --keep
 | `invariants` | `tests.invariants` against the same database |
 
 `chat` prints the thread id, the assistant's text, every tool call with its arguments and result,
-every data part (cards, undo ids, import ids), every confirm card with its tool call id, any
-number-check note, and the exact next command. `--json` prints the same as one object.
+every data part (cards, undo ids, import ids), every confirm card with its tool call id, and
+the exact next command. `--json` prints the same as one object.
 
-## The journeys it was proven on
+## The journeys
 
-Run against the seeded persona with a real model. Output is trimmed; the money is verbatim.
+Run these against the seeded persona with a real model. Each journey is one `chat` turn followed by
+a check from `state`.
 
 ### A spending question
 
-```
-$ uv run python -m tests.e2e.driver chat "How much did I spend on food and dining last month?"
-thread: e2e_148359a7deb1477f
-
-assistant:
-  ₹1,850 on Food & Dining in October 2026 — 4 entries, all Swiggy, all from HDFC Savings.
-
-  The ₹800 team dinner on 2026-10-23 counts at your own share of ₹400; the other ₹400 was
-  Ravi's and Amit's, still owed to you. Coverage for the month is complete, no gaps.
-
-tool calls:
-  - run_query({"sql": "SELECT sum(amount) FROM ... WHERE category = 'Food & Dining' AND ..."})
-      -> {"period": {"from": "2026-10-01", "to": "2026-10-31"}, "total": {"paise": 185000, ...}}
+```bash
+uv run python -m tests.e2e.driver chat "How much did I spend on food and dining last month?"
 ```
 
-`driver state` says the same thing from SQL:
-
-```
-  2026-10  Food & Dining: ₹1,850.00
-```
+Pass: the reply states one figure, and `driver state` shows the same category total for that month.
 
 ### An expense, and its undo
 
-```
-$ uv run python -m tests.e2e.driver chat "I spent 450 rupees on a Swiggy lunch today from HDFC Savings. Log it."
-tool calls:
-  - record_movements({"movements": [{"kind": "expense", "amount_rupees": 450, "payee": "Swiggy", ...}]})
-      -> {"status": "recorded", "undo_id": "und_01M714N02YF7E9VPVYW4WZH0R3", ...}
-data parts:
-  - data-card: {"card": "movement", "title": "Logged", "amount": {"paise": 45000, ...},
-                "undo_id": "und_01M714N02YF7E9VPVYW4WZH0R3", ...}
-next:
-  undo: driver undo und_01M714N02YF7E9VPVYW4WZH0R3
+```bash
+uv run python -m tests.e2e.driver chat "I spent 450 rupees on a Swiggy lunch today from HDFC Savings. Log it."
+uv run python -m tests.e2e.driver undo UNDO_ID    # the id `chat` printed
 ```
 
-```
-$ uv run python -m tests.e2e.driver state | grep -E 'HDFC|2026-11  Food'
-  HDFC Savings (bank, liquid)  ₹775,030.00
-  2026-11  Food & Dining: ₹770.00
-$ uv run python -m tests.e2e.driver undo und_01M714N02YF7E9VPVYW4WZH0R3
-{"status": "undone", "undo_id": "und_01M714N02YF7E9VPVYW4WZH0R3",
- "undo_undo_id": "und_01M714NSSXFDA81CC6S5EMVEQ6", "summary": "Reverted 3 changes."}
-$ uv run python -m tests.e2e.driver state | grep -E 'HDFC|2026-11  Food'
-  HDFC Savings (bank, liquid)  ₹775,480.00
-  2026-11  Food & Dining: ₹320.00
-```
-
-The account is back to its balance and the category back to its pre-write total, so the reversal
-nets to zero on both paths.
+Pass: `record_movements` returns an `undo_id`, `state` shows the balance and the month's category
+total move by 450, and after `undo` both are back to their earlier values.
 
 ### A confirm card, and its approval
 
-Once the thread has read statement text, a lasting write asks first. Nothing is written until the
-card is answered.
+A lasting or wide write asks first, and nothing is written until the card is answered. The triggers
+are `correct_movement` with a `scope` other than `this`, and `update_setup` with `action="archive"`
+or `entity="settings"`. For example, ask the agent to archive an account:
 
-```
-$ uv run python -m tests.e2e.driver chat "From now on, never show me rent reminders again. Remember that."
-tool calls:
-  - preference({"action": "remember", "text": "Never show rent reminders — don't surface the rent
-                schedule (Ramesh, landlord) in reminders or upcoming lists.", "kind": "preference"})
-confirm cards:
-  - preference call_1ccf8077c0e949419d21dc9a
-next:
-  approve: driver approve call_1ccf8077c0e949419d21dc9a yes
+```bash
+uv run python -m tests.e2e.driver chat "Archive my old Slice card."
+uv run python -m tests.e2e.driver approve TOOL_CALL_ID yes    # or `no`
 ```
 
-`SELECT count(*) FROM preferences` was `0` at that point. Then:
+Pass: `chat` lists a confirm card with its tool call id and `state` is unchanged. After `yes` the
+account is archived, and after `no` the write never lands.
 
-```
-$ uv run python -m tests.e2e.driver approve call_1ccf8077c0e949419d21dc9a yes
-assistant:
-  Saved — rent reminders stay off from here on. The ₹28,000 rent schedule itself stays in place,
-  so it still counts in your projections and cash flow; I just won't surface it as a reminder.
-tool calls:
-  - preference(...) -> {"status": "remembered", "undo_id": "und_01M7154874F3T8JXRA9EP610VY", ...}
-data parts:
-  - data-card: {"card": "preference", "title": "Remembered", "undo_id": "und_01M7154874F3T8JXRA9EP610VY"}
-```
-
-The preference exists exactly once, with its undo id. `approve ... no` sends the same part with
-`"approved": false`, and the write never lands.
+This journey has not been re-run since the rewrite that removed the `preference` tool and the
+statement-text gate.
 
 ## The truth, read straight from SQL
 
@@ -160,8 +107,7 @@ calling the ledger's own `_effectively_reversed_ids`, so the rule lives in one p
 movement's sign is one minus its reversal children's, and a pair is cancelled when the signs cancel
 (an undo of an undo restores the original).
 
-`invariants` runs `tests.invariants` against the same database: `OK: 673 checks` on the persona
-after the journeys above.
+`invariants` runs `tests.invariants` against the same database.
 
 ## How it works
 
@@ -180,8 +126,7 @@ after the journeys above.
 
 `tests/test_e2e_driver.py` runs in normal `pytest` with models blocked. It drives a real
 sign-in and upload against an in-process app, validates both request bodies against the server's
-own schema, and checks that a canned stream becomes tool calls, cards, confirm cards, and a
-number-check note.
+own schema, and checks that a canned stream becomes tool calls, cards, and confirm cards.
 
 ```bash
 uv run pytest tests/test_e2e_driver.py -q -n 0
@@ -193,13 +138,12 @@ uv run pytest tests/test_e2e_driver.py -q -n 0
 start, health wait, state directory, and stop path, then drives the running app with
 Playwright. The browser signs in through the real passphrase form.
 
-Playwright `1.64.0` is the release whose bundled Chromium revision, `1248`, is already in the
-local browser cache. It is not a project dependency; `--with` installs it only for the journey
-process.
+Playwright is not a project dependency; `--with` installs it only for the journey process. Pin
+`1.64.0` if its Chromium revision (`1248`) is already in your local browser cache.
 
 ```bash
 export DATABASE_URL=postgresql://app:<pw>@127.0.0.1:5433/arno_journey_test
-export AGENT_RO_PASSWORD=...  BACKUP_PASSWORD=...
+export AGENT_RO_PASSWORD=...
 
 uv run --with playwright==1.64.0 python -m tests.e2e.browser_journey enroll --port 8131 --dry-run
 uv run --with playwright==1.64.0 python -m tests.e2e.browser_journey home-vs-chat --port 8131 --dry-run
@@ -213,32 +157,28 @@ the real journeys, where `enroll` completes onboarding and asks its first questi
 shows the window.
 
 Every run resets its database (`--empty` for `enroll`, the demo persona otherwise), starts
-`uv run arno serve` on `127.0.0.1:<port>` with a scratch passphrase,
-and stops it at the end. Screenshots after each step, a full-page HTML dump, and
+`uv run arno serve` on `127.0.0.1:<port>` with a scratch passphrase, and stops it at the end. Screenshots after each step, a full-page HTML dump, and
 `summary-<journey>.json` land under `$E2E_STATE/browser/<journey>/`. The same summary is printed
 as JSON: journey, passed steps, figures seen, screenshot paths, and the thread id. A failure names
 the step it stopped at and exits non-zero.
 
-- `enroll` (C01 box 4): empty database, the passphrase form, the first-run message with the account and salary, any confirm card clicked in the UI, then
+- `enroll`: empty database, the passphrase form, the first-run message with the account and salary, any confirm card clicked in the UI, then
   "How much can I safely spend before my next salary?" It reads the account balance and salary
   schedule back through the API, then asserts no error banner, a rupee figure in the answer, and
   the home figure equal to the chat card's when both are rendered.
-- `home-vs-chat` (C28 box 4): the home safe-to-spend block and the chat projection card must show
+- `home-vs-chat`: the home safe-to-spend block and the chat projection card must show
   the same amount, as-of date, and data-quality notes, string for string.
-- `walkthrough` (completion checklist B): Home's "What I noticed" cards, one inbox item opened in
+- `walkthrough`: Home's "What I noticed" cards, one inbox item opened in
   chat, and every Settings section. It never confirms the erase.
 
-Selectors are roles, labels, text, and the components' own `data-slot` / `data-testid` handles.
-A streamed turn is done when `[data-testid="thread-surface"]` reports `data-running="false"` and a
-new assistant message has landed, not after a fixed delay. The safe-to-spend line, its notes, the
-projection card, the primary nav, and inbox rows each carry a `data-testid`.
+Selectors are roles, labels, text, and the components' own `data-slot` / `data-testid` handles. A
+streamed turn is done when `[data-testid="thread-surface"]` reports `data-running="false"` and a
+new assistant message has landed, not after a fixed delay.
 
-The app no longer has `pages/Home.tsx` or a notifications dialog: the home is the Ask welcome,
-its notifications are the "What I noticed" cards, and the inbox is Activity → Inbox. The
-walkthrough walks those. The demo seed leaves the Slice card without a statement balance, which
-hides the whole forecast on the web, and creates no notification; the journey states each card's
-own ledger balance and one unread inbox item as fixture setup, then does every step through the
-UI.
+The home is the Ask welcome, its notifications are the "What I noticed" cards, and the inbox is
+Activity → Inbox. The demo seed leaves the Slice card without a statement balance, which hides the
+whole forecast on the web, and creates no notification; the journey states each card's own ledger
+balance and one unread inbox item as fixture setup, then does every step through the UI.
 
 ## Limits
 
@@ -246,5 +186,4 @@ UI.
   Running it against the database you are driving leaves an empty ledger: `up --seed demo` again.
 - `state` lists an active schedule with its rule, not its due dates: expanding an RRULE is the
   app's job, not SQL's.
-- The driver itself has no browser, so it checks the wire, which is where the money paths are.
-  `tests/e2e/browser_journey.py` is the browser pass over the same server.
+- The driver has no browser, so it checks the wire; `browser_journey.py` is the browser pass.

@@ -2,11 +2,12 @@
 
 This document owns features kept deliberately out of Arno's scope behind [`plan.md`](../plan.md)
 §2, each with its rationale, future shape, and revisit trigger; see
-[capability catalog](capability-catalog.md) for prioritized unbuilt proposals.
+the [archived capability catalog](../../archive/planning-2026-11/capability-catalog.md) for older
+unbuilt proposals.
 
 _Parked_ does not mean rejected: every entry names the condition under which it returns. Moving an
-item out of this file requires adding a numbered milestone to `plan.md` §5; nothing is built
-directly from here.
+item out of this file requires a `plan.md` decision that passes the weight rules in
+[`AGENTS.md`](../../../AGENTS.md); nothing is built directly from here.
 
 ---
 
@@ -151,9 +152,11 @@ cash.
 
 ### Daily, monthly, and payday briefings
 
-**Why parked:** Arno already ships template-based Daily, Weekly, and Monthly **Recaps**
-([`data-and-engine.md`](../specs/data-and-engine.md#recaps)), plus due reminders and risk warnings.
-Adding extra model-written prose briefings creates notification noise and extra inference spend.
+**Why parked:** A weekly briefing already ships as the default scheduled question
+(`sq_weekly_briefing`), alongside template-based Daily, Weekly, and Monthly **Recaps**
+([`data-and-engine.md`](../specs/data-and-engine.md#recaps)), due reminders, and risk warnings.
+Daily, monthly, and payday prose briefings would add notification noise and inference spend.
+The owner can already schedule any of them as a scheduled question.
 
 **Trigger:** The owner repeatedly asks the same open-ended question between recaps.
 
@@ -172,7 +175,7 @@ plus price-change alerts already cover the main failure mode.
 
 **Why parked:** Native Pydantic AI providers and `genai-prices` cover the supported provider set,
 and OpenCode needs only a narrow accounting adapter. A gateway does not solve billing-unit,
-missing-usage, or Phoenix display requirements ([`cost-tracking.md`](../specs/cost-tracking.md)).
+missing-usage, or tracing needs (Phoenix is the opt-in `obs` profile) ([`cost-tracking.md`](../specs/cost-tracking.md)).
 
 **Trigger:** A demonstrated need for shared credentials, routing, or centralized admission across
 multiple applications, or a tested gateway that materially simplifies the provider boundary.
@@ -214,21 +217,23 @@ interface later is mechanical.
 
 ### Egress proxy
 
-**Why parked:** The agent has no general network tool of its own, so an egress proxy defends only
-against a compromised dependency—which could still exfiltrate data through an allowed LLM endpoint
-using an attacker's key ([`architecture.md`](../architecture.md)).
+**Why parked:** The agent's only outbound tool is `web_search`, which sends a query string, and the
+sandbox has no network route. An egress proxy would defend only against a compromised
+dependency, which could still exfiltrate data through an allowed LLM endpoint using an attacker's
+key ([`architecture.md`](../architecture.md)).
 
 **Future shape:** An internal Docker Compose network paired with an allowlisting proxy sidecar
 following
 [Hermes network isolation](https://hermes-agent.nousresearch.com/docs/user-guide/egress/network-isolation),
 allowing only configured LLM, speech, vision, webhook, Tailscale, and backup hosts.
 
-**Trigger:** Any tool or bridge gains outbound network access, or a supply-chain incident occurs.
+**Trigger:** A tool or bridge sends more than a search query off the host, or a supply-chain
+incident occurs.
 
 ### Job library
 
 **Why parked:** One process and a plain PostgreSQL table run Arno's scheduled jobs in roughly 80
-lines of code ([`platform.md`](../specs/platform.md#scheduler-and-background-jobs)). A dedicated queue library
+lines of code ([`platform.md`](../specs/platform.md#scheduler-and-background-tasks)). A dedicated queue library
 pays off only with multiple concurrent workers.
 
 **Future shape:** Evaluate a Postgres-backed async queue compatible with `asyncpg` (such as
@@ -242,12 +247,12 @@ maintenance time.
 
 **Why parked:** The web app and REST API cover single-user access. Exposing Arno over MCP adds
 a token authentication scheme and sends ledger data to whatever external model the MCP client
-runs, bypassing Arno's number check and confirm cards.
+runs, bypassing the confirm cards and the rule that every figure comes from a tool.
 
 **Future shape:** A read-only MCP adapter over `src/arno/tools/` (matching architecture rule 3 in
 `plan.md` §4), reachable over the tailnet only, authenticated with a scoped, expiring, revocable
 token issued from **Settings**
-([`C31`](capability-catalog.md#c31-arno-as-an-mcp-server)).
+([`C31`](../../archive/planning-2026-11/capability-catalog.md#c31-arno-as-an-mcp-server)).
 
 **Trigger:** The owner needs Arno's ledger and affordability answers inside another desktop
 assistant or agent.

@@ -1,5 +1,12 @@
 # Simplification and modernization plan
 
+> **Historical, as of November 28, 2026.** Landed: `pgledger` replaced by `movement_legs`; the
+> harness, Code Mode, number check, taint tracking, subagents, passkeys, web push, backup sidecar,
+> and Phoenix fork were removed; a `sandbox` service was added; one baseline migration. Not landed:
+> `src` plus `web/src` is about 62.8k lines against a ~31k target, 9 tools against 7, 26 tables
+> against ~15, and 8 stylesheets (8.9k CSS lines) against one ~2k Tailwind layer. Current rules live
+> in [`AGENTS.md`](../../../AGENTS.md); the analysis is in [`drift-root-cause.md`](drift-root-cause.md).
+
 This document is the step-by-step execution plan to simplify Arno from **112,477 LOC** down to **~31,000 LOC** while replacing rigid static mechanics with Grounded Generative UI, an isolated Python document sandbox, web search with inline citations, and clean OpenTelemetry tracing. It builds on [`complexity-audit.md`](complexity-audit.md), [`plan.md`](../plan.md), and [`architecture.md`](../architecture.md).
 
 ---

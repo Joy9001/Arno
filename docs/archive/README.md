@@ -55,3 +55,10 @@ Archived November 22, 2026. Point-in-time records whose findings and fixes are a
   [`docs/arno/specs/import.md`](../arno/specs/import.md#bank-format-findings)).
 - `test-suite-audit.md`: November 22, 2026 test-suite performance and quality audit (all 20 findings
   resolved).
+
+## Capability catalog (`planning-2026-11/`)
+
+Archived November 28, 2026. Holds `capability-catalog.md`, a set of unbuilt, research-derived
+proposals. It is superseded because those proposals do not pass the weight gate in
+[`AGENTS.md`](../../AGENTS.md). Parked scope lives in
+[`docs/arno/planning/parked.md`](../arno/planning/parked.md).

@@ -5,9 +5,8 @@ logs; see [cost tracking](../specs/cost-tracking.md) for the usage log and daily
 are independent of tracing, and [self-hosting](self-hosting.md) for full host setup.
 
 Arno uses the stock OpenTelemetry SDK with the OTLP/HTTP exporter, the FastAPI and asyncpg
-instrumentors, and Pydantic AI's native tracing. Tracing is off by default. Arno ships no custom
-span, metric, sampler, exporter, log bridge, Collector, Loki, Prometheus, Grafana, or alerting
-pipeline. Python and Uvicorn logs stay on Docker stdout.
+instrumentors, and Pydantic AI's native tracing. Tracing is off by default, and Python and Uvicorn
+logs stay on Docker stdout.
 
 ---
 
@@ -146,9 +145,3 @@ Arno uses no central log store or log-trace correlation field.
    `OTEL_EXPORTER_OTLP_ENDPOINT` is reachable from `api`, confirm `OTEL_SDK_DISABLED` is not `true`,
    and verify the bearer credential (`OTEL_EXPORTER_OTLP_HEADERS` or `PHOENIX_ADMIN_SECRET`) on
    `401` errors.
-
-### Integration references
-
-- [Phoenix OTLP ingestion and tracing setup](https://arize.com/docs/phoenix/tracing/llm-traces-1)
-- [Native GenAI attribute conversion](https://arize.com/docs/phoenix/release-notes/05-2026/05-15-2026-otel-semconv-conversion)
-- [Phoenix retention defaults](https://arize.com/docs/phoenix/self-hosting/misc/frequently-asked-questions)

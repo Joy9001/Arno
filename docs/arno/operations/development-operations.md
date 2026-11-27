@@ -22,7 +22,7 @@ pipelines.
 | [`Dockerfile`](../../../Dockerfile) | Builds the static web bundle and Python 3.14 API runtime (including PostgreSQL 18 clients, `restic`, and `rclone`, which `api` uses for backups) |
 | [`deploy/`](../../../deploy/) | Database role provisioning (`app-role.sh`) |
 | [`.env.example`](../../../.env.example) | Configuration template; actual `.env` files stay local and gitignored |
-| [`.github/workflows/ci.yml`](../../../.github/workflows/ci.yml) | Python, web, contract, dependency, and Compose validation checks |
+| [`.github/workflows/ci.yml`](../../../.github/workflows/ci.yml) | Two jobs, `python` (lint, types, tests, audit, Compose validation) and `web` (lint, audit, build) |
 | [`.github/workflows/release.yml`](../../../.github/workflows/release.yml) | Tag-triggered image builds, image runtime checks, and GitHub Release publication |
 
 The default stack binds `db` (`5433`) and `api` (`8000`) to loopback only, and the `obs` profile
@@ -54,42 +54,15 @@ ending in `_test` and blocks non-loopback sockets and model calls):
 docker compose exec db createdb -U app -O app arno_test
 export DATABASE_URL='postgresql://app:YOUR_PASSWORD@127.0.0.1:5433/arno_test'
 export AGENT_RO_PASSWORD='YOUR_AGENT_RO_PASSWORD'
-export BACKUP_PASSWORD='YOUR_BACKUP_PASSWORD'
 ```
 
 Run the host API (`uv run arno migrate && uv run arno serve`) alongside Vite (`pnpm --dir web dev`,
 which proxies `/api`). Build the static bundle that `api` serves with `pnpm --dir web build`.
 
-Scale verification to the changed area as defined in [`AGENTS.md`](../../../AGENTS.md):
-
-```bash
-# Python lint, formatting, and type checking (see typing.md)
-uv run ruff check . && uv run ruff format --check .
-uv run pyrefly check
-
-# Targeted iteration (-n 0) vs full suite (-n 4 default in pyproject.toml; CI uses -n auto)
-uv run pytest tests/test_AREA.py -q -n 0
-uv run pytest -q
-
-# Web lint, typecheck, answer-contract tests, interaction tests, and build
-pnpm --dir web lint && pnpm --dir web typecheck
-pnpm --dir web test:web && pnpm --dir web build
-
-# Financial invariants on a scratch _test database (after ledger/, tools/, importers/, engine/ edits)
-uv run arno migrate && uv run arno demo seed && uv run python -m tests.invariants
-
-# Dependencies and Compose validation
-uv lock --check
-docker compose --env-file .env.example config -q
-```
-
-Check licences by hand whenever a dependency changes: only permissive licences ship, and no GPL,
-AGPL, SSPL, or Elastic code enters the Arno image.
-
-Never run two full `uv run pytest` invocations at once: the local default (`-n 4` in
-`pyproject.toml`) spawns four xdist workers against the shared Postgres container (CI overrides
-this with `-n auto` on two-core runners). See [type checking](typing.md) for Pyrefly policy and
-diagnostic fixes.
+Scale verification to the changed area as [`AGENTS.md`](../../../AGENTS.md) lists in "Checks before
+you finish", and see [type checking](typing.md) for Pyrefly policy. CI overrides the local `-n 4`
+with `-n auto` on its two-core runners. Validate Compose changes with
+`docker compose --env-file .env.example config -q`.
 
 For vulnerability audits (which require network access), run the same commands as CI and delete the
 temporary file afterwards:
@@ -160,56 +133,25 @@ The following table lists first checks for common operational failures.
 | Phoenix restart loop or missing traces | Tracing is off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set and the `obs` profile runs. Check `phoenix` and `api` logs, required Phoenix secrets, and `OTEL_SDK_DISABLED`. |
 | Image build cannot reach a registry | Check builder DNS, proxy, VPN, and network connectivity before changing Dockerfiles. |
 | Migration or startup fails | Preserve logs and backups, inspect the failed migration and `/app/pre-migration` dump, and test recovery on an isolated target first. |
-| Pre-0.3.0 superuser warning on boot | Follow [replace the pre-0.3.0 superuser `app` role](legacy-upgrades.md#replace-the-pre-030-superuser-app-role). |
+| "Pre-baseline schema" refusal on boot | Follow [move to the baseline schema](legacy-upgrades.md#move-to-the-baseline-schema). |
 
 ---
 
-## Release checklist
+## Release mechanics
 
-1. **Bump version mirrors consistently.** Update `pyproject.toml`, `compose.yaml` (the `api`
-   default tag), `web/package.json`, `src/arno/__init__.py`, `.env.example`, `uv.lock`,
-   and the version badge in [`README.md`](../../../README.md). Note that `tests/test_release.py`
-   enforces `pyproject.toml`, `compose.yaml`, `web/package.json`, `src/arno/__init__.py`, and
-   `.env.example`, but does not check `uv.lock` or the `README.md` version badge—verify those two
-   manually.
-2. **Run pre-tag verification on `main`.** Confirm CI is green on the release commit and run:
+[`AGENTS.md`](../../../AGENTS.md) owns the release contract and the notes format. Facts it omits:
 
-   ```bash
-   git status --short
-   uv run pytest tests/test_release.py -q -n 0
-   uv lock --check
-   docker compose --env-file .env.example config -q
-   ```
-
-   For direct dependency additions, confirm `THIRD_PARTY_NOTICES.md` is updated and check the
-   licences by hand. If you change the pinned Phoenix image, update its digest in `compose.yaml` and
-   check that tracing still works with the `obs` profile.
-3. **Tag and push.** Replace `vX.Y.Z` with the version in `pyproject.toml`:
-
-   ```bash
-   git tag vX.Y.Z
-   git push origin main
-   git push origin vX.Y.Z
-   ```
-
-4. **Monitor the release workflow.** Pushing a `v*` tag triggers
-   [`.github/workflows/release.yml`](../../../.github/workflows/release.yml), which runs three
-   sequential stages: `images` (verifies the tag against `pyproject.toml` and pushes
-   `ghcr.io/joy9001/arno`), `contracts` (runs `tests/test_image_runtime.py` against the pushed
-   image), and `publish` (creates a GitHub Release if one does not
-   already exist). Inspect status with `gh run list --workflow release.yml --limit 5`; never move a
-   published tag.
-5. **Publish hand-written release notes.** `release.yml`'s `--generate-notes` fallback lists merged
-   PRs, which this repository does not use. Read `git log <previous-tag>..vX.Y.Z` and the diff,
-   write plain prose in the applicable `##` sections (`Highlights`, `Fixes`, `Upgrade notes`,
-   `Known limitations`, omitting chore, docs, and test-only commits and never quoting `private/` or
-   real statements), and publish:
-
-   ```bash
-   gh release edit vX.Y.Z --notes-file release-notes.md
-   gh release view vX.Y.Z
-   ```
-
-   Use `gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file release-notes.md` if
-   publishing before the workflow creates the release. Publishing images does not update running
-   hosts; update the host separately via [update Arno](self-hosting.md#update-arno).
+1. **Version mirrors.** Besides the files `tests/test_release.py` enforces (`pyproject.toml`,
+   `compose.yaml`, `web/package.json`, `src/arno/__init__.py`, `.env.example`), bump `uv.lock` and
+   the version badge in [`README.md`](../../../README.md) by hand.
+2. **Pre-tag.** Confirm CI is green on the release commit and run
+   `uv run pytest tests/test_release.py -q -n 0`. If you change the pinned Phoenix image, update its
+   digest in `compose.yaml` and check tracing with the `obs` profile.
+3. **Tag and push.** `git tag vX.Y.Z`, then `git push origin main vX.Y.Z`. Never move a published
+   tag.
+4. **Workflow.** A `v*` tag triggers [`release.yml`](../../../.github/workflows/release.yml):
+   `images` (verifies the tag against `pyproject.toml`, pushes `ghcr.io/joy9001/arno`), `contracts`
+   (runs `tests/test_image_runtime.py` against the pushed image), and `publish` (creates the GitHub
+   Release if none exists, with a `--generate-notes` fallback that lists no PRs here). Replace its
+   notes with `gh release edit`. Publishing images does not update running hosts; follow
+   [update Arno](self-hosting.md#update-arno).

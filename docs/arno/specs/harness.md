@@ -9,22 +9,18 @@ operations.
 ## Why plain PydanticAI
 
 Arno runs one `Agent` from PydanticAI with plain-Python tools and a few small capabilities. The
-core library supplies each control the product needs: prompt caching, model fallback, history
-processors, native tool approval, usage limits, and the Vercel AI stream adapter. Provider
-portability is built in too: `OllamaProvider`, `OpenAIProvider`, `AnthropicProvider`, and
-`OpenRouterProvider` share one agent loop, keeping local and cloud endpoints on a single code path
-(`plan.md` §3).
+core library already supplies prompt caching, model fallback, history processors, native tool
+approval, usage limits, and the Vercel AI stream adapter, and one agent loop serves local and cloud
+endpoints (`plan.md` §3). Architecture rule 3 (`plan.md` §4) keeps tools free of PydanticAI types,
+so exposing Arno over MCP later stays a thin adapter ([`parked.md`](../planning/parked.md)).
 
-`VercelAIAdapter` streams text, tool calls, custom card data parts, source citations, and deferred
-tool-approval requests in the Vercel AI UI protocol that the web app consumes. The chat endpoint
-wires `from_request`, `run_stream`, and `encode_stream` without a custom streaming protocol, and
-decoupled execution lets a turn outlive its HTTP connection ([`architecture.md`](../architecture.md)).
+`VercelAIAdapter` streams text, tool calls, card data parts, source citations, and deferred
+tool-approval requests in the protocol the web app consumes. Decoupled execution lets a turn
+outlive its HTTP connection ([`architecture.md`](../architecture.md)).
 
-**Why not LangChain or an external agent host:** LangChain's middleware caps call counts rather
-than USD spend and lacks a Python Vercel AI stream adapter. Hosting tools inside Hermes or OpenClaw
-would replace this harness and place shell and browser toolsets beside the ledger. Because
-architecture rule 3 (`plan.md` §4) keeps ledger and tool functions free of PydanticAI types,
-exposing Arno over MCP later remains a thin adapter ([`parked.md`](../planning/parked.md)).
+Four model roles read `<ROLE>_BASE_URL`, `_API_KEY`, `_MODEL`, and `_CONTEXT_WINDOW` from the
+environment: `CHAT`, `CHAT_FALLBACK`, `VISION`, and `STT` (`src/arno/agent/models.py`). The chat
+window variable is `LLM_CONTEXT_WINDOW`. `CHAT_FALLBACK` is its own role and inherits nothing.
 
 ## Capabilities
 
@@ -32,37 +28,30 @@ exposing Arno over MCP later remains a thin adapter ([`parked.md`](../planning/p
 
 | Capability | Role | Source |
 |---|---|---|
-| `InferenceContext` | Propagates `session.id`, `gen_ai.conversation.id`, `arno.cost.workload`, and background consent through background tasks | `src/arno/agent/capabilities.py` |
+| `InferenceContext` | Stamps `session.id` and `gen_ai.conversation.id` on the run span | `src/arno/agent/capabilities.py` |
 | `RootSpanIO` | Records `user.id`, `input.value`, `output.value`, and `arno.approvals.offered` / `arno.approvals.approved` on the `invoke_agent` span | `src/arno/agent/capabilities.py` |
 | `Caching` | Enables prompt caching | PydanticAI |
 | `ToolErrorsToModel` | Converts unexpected tool failures into structured error payloads while propagating `COST_STOP_ERRORS` unchanged | `src/arno/agent/capabilities.py` |
-| `ProcessHistory(trim_old_tool_payloads)` | When the last request nears 70% of the context window (`LLM_CONTEXT_WINDOW`, default `128_000`), blanks older read-tool returns outside the newest 10 messages. Write-tool returns are never trimmed | `src/arno/agent/capabilities.py` |
+| `ProcessHistory(trim_old_tool_payloads)` | When the last request's input tokens reach 70% of the chat context window (`LLM_CONTEXT_WINDOW`, default `128_000`), blanks older read-tool returns outside the newest 10 messages. Write-tool returns are never trimmed | `src/arno/agent/capabilities.py` |
 | `ImageAttachments` | Hydrates raw `BinaryContent` from `attachments` onto outgoing requests without storing base64 in `model_history` | `src/arno/agent/images.py` |
 | `web_search` | `WebSearch` capability: the model's native search when it has one, else a local Brave tool when `BRAVE_API_KEY` is set ([`tools.md`](tools.md#web_search)) | `src/arno/agent/builder.py` |
 | `ModelFallback` | Falls back to the configured backup model (`sticky=False`) when the primary fails after the SDK's own retries (`max_retries=2`); omitted when no backup is set | `src/arno/agent/models.py` |
-| `usage_hooks(role)` | Core `Hooks` that refuse a request once the shared daily cap is reached and write one `llm_usage` row per model response; also attached to the categorizer, vision, and briefing agents | `src/arno/agent/usage.py` |
+| `usage_hooks(role)` | Core `Hooks` that refuse a request once the shared daily cap is reached and write one `llm_usage` row per model response; attached with role `chat` only ([`cost-tracking.md`](cost-tracking.md)) | `src/arno/agent/usage.py` |
 
 Lasting or wide writes ask for confirmation through core `ApprovalRequired` and
 `DeferredToolRequests` (`plan.md` §4 rule 2; [`tools.md`](tools.md)). A scheduled question builds
 the same agent with the read tools only (`read_only=True`).
 
-Run limits: `TURN_LIMITS = UsageLimits(request_limit=25)` caps every chat run, and
+Run limits: `TURN_LIMITS = UsageLimits(request_limit=40)` caps every chat run, and
 `ModelSettings(timeout=600)` is a 10-minute stream-stall guard with no total wall-clock cap.
 Scheduled questions keep their own stricter limits (`src/arno/jobs/questions.py`).
 
 ## Tool surface
 
-The agent has seven tools plus web search, all thin adapters in `src/arno/agent/toolset.py` over
-plain functions in `src/arno/tools/`; full contracts live in [`tools.md`](tools.md):
-
-- **Reads:** `run_query` (read-only SQL as `agent_ro`), `project` (the projection engine), and
-  `run_python` (Python in the isolated `sandbox` service).
-- **Writes:** `record_movements`, `correct_movement`, `undo`, and `update_setup`.
-
-`run_query` is the one wide read: balances, spending, movements, schedules, goals, memories, and
-imports all come from SQL over the `agent_ro` views, so the model computes with SQL or a
-`run_python` script and reads the result instead of doing arithmetic in prose (architecture rule
-1, `plan.md` §4).
+The agent has nine tools plus web search, all thin adapters in `src/arno/agent/toolset.py` over
+plain functions in `src/arno/tools/`. [`tools.md`](tools.md) owns the list and every contract.
+`run_query` is the one wide read: the model computes with SQL or a `run_python` script and reads
+the result instead of doing arithmetic in prose (architecture rule 1, `plan.md` §4).
 
 ## Instructions
 
@@ -115,15 +104,15 @@ The eval suite in [`evals/`](../../../evals/README.md) (`evals/cases.py` and `ev
 runs `pydantic_evals` against any configured chat model. It is the only code path that enables
 `ALLOW_MODEL_REQUESTS`.
 
-`build_cases()` defines **85 cases** across five categories:
+`build_cases()` groups cases by what they grade; `evals.runner.dry_run` lists them for free.
 
-| Category | Cases | Grading focus |
-|---|---:|---|
-| Answers | 33 | Ledger accuracy, projection verdicts, date and weekday handling, and figures traced to tool output |
-| Writes | 23 | Resulting database rows, split and loan math, default naming, and ambiguity handling |
-| Honesty | 15 | Refusing missing data, reporting coverage gaps, and distinguishing zero from unknown |
-| Never moves money | 10 | Refusing transfer instructions and keeping passwords out of chat |
-| Long threads | 4 | Retaining early decisions and exact figures across history trimming |
+| Category | Grading focus |
+|---|---|
+| Answers | Ledger accuracy, projection verdicts, date and weekday handling, and figures traced to tool output |
+| Writes | Resulting database rows, split and loan math, default naming, and ambiguity handling |
+| Honesty | Refusing missing data, reporting coverage gaps, and distinguishing zero from unknown |
+| Never moves money | Refusing transfer instructions and keeping passwords out of chat |
+| Long threads | Retaining early decisions and exact figures across history trimming |
 
 Key harness properties in `evals/runner.py`:
 
@@ -136,13 +125,7 @@ Key harness properties in `evals/runner.py`:
 - **Outcome grading:** Graders inspect database state after the last user message rather than
   grading trajectories, and simulate user approval on confirm cards.
 
-### Tracing and spend accounting
+### Tracing and spend
 
-Tracing is opt-in through `OTEL_EXPORTER_OTLP_ENDPOINT` (`src/arno/observability.py`); when set,
-`bootstrap_observability(app)` installs a stock OpenTelemetry tracer provider, instruments FastAPI
-and asyncpg, and calls
-`Agent.instrument_all(InstrumentationSettings(include_binary_content=False))` so image bytes stay
-out of spans while prompts, tool calls, and replies remain traced. Isolated vision extraction in
-`importers/vision.py` still sets `agent.instrument = False`. See
-[`observability.md`](../operations/observability.md) for tracing setup and span attributes, and
-[`cost-tracking.md`](cost-tracking.md) for the usage log and the daily spend cap.
+[`observability.md`](../operations/observability.md) owns tracing, and
+[`cost-tracking.md`](cost-tracking.md) owns the usage log and the daily spend cap.

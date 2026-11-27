@@ -182,7 +182,7 @@ Recaps, and Settings.
 - Data pages use 32px gutters and scroll in their own container. Area headings and pill tabs stay
   in view while the content scrolls.
 - At 900px and below, the rail becomes a bottom tab bar: Ask, Money, Activity, Recaps, and
-  Settings. Chats opens from the thread's history.
+  More (Settings). Chats opens from the thread's history.
 - Phone layouts use 16px gutters, reserve the bar's height and safe area, and stack their content.
   Wide tables scroll inside their own region.
 

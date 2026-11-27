@@ -1,5 +1,12 @@
 # Codebase complexity and over-engineering audit
 
+> **Historical, as of November 28, 2026.** Landed: `pgledger` replaced by `movement_legs`; the
+> harness, Code Mode, number check, taint tracking, subagents, passkeys, web push, backup sidecar,
+> and Phoenix fork were removed; a `sandbox` service was added; one baseline migration. Not landed:
+> `src` plus `web/src` is about 62.8k lines against a ~31k target, 9 tools against 7, 26 tables
+> against ~15, and 8 stylesheets (8.9k CSS lines) against one ~2k Tailwind layer. Current rules live
+> in [`AGENTS.md`](../../../AGENTS.md); the analysis is in [`drift-root-cause.md`](drift-root-cause.md).
+
 This report audits all 372 source, frontend, evaluation, and deployment files (112,477 LOC) against Arno's product plan ([`plan.md`](../plan.md)) and architecture ([`architecture.md`](../architecture.md)), under one lens: a single-user, Tailscale-only personal finance app that never moves money and targets a capable frontier cloud LLM.
 
 ## Executive thesis

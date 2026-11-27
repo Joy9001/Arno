@@ -10,33 +10,11 @@ owns Phoenix operations.
 
 ## Repository layout
 
-The following tree shows the repository structure:
-
-```text
-src/arno/
-  agent/       PydanticAI chat agent, instructions, capabilities, toolset, turns and history,
-               usage log and daily cap
-  api/         FastAPI app, middleware, routers, SSE chat stream
-  capture/     STT client and capture helpers
-  db/          Connection pool, the baseline SQL migration, role bootstrap
-  demo/        Synthetic demo persona seeder and template database helpers
-  engine/      Pure scenario projection kernel, affordability, patterns, and money math
-  importers/   File readers, verification checks, gate, reconciliation,
-               commit/undo, and categorization
-  india/       Default Indian categories, bank holiday calendar, ₹ formatting, prompt notes
-  jobs/        Minute loop, `spawn` helper, scheduled questions, reminders, risk, patterns,
-               backup check
-  ledger/      Double-entry ledger writes, undo log, deletion, exports
-  tools/       Plain-Python read, write, projection, and recap functions (no PydanticAI types)
-  cli.py       Host administration CLI (`arno`)
-web/           Vite and React PWA (built to `web/dist` and served by the API)
-deploy/        Postgres role init script (`app-role.sh`)
-sandbox/       Isolated `run_python` service (`server.py`, `Dockerfile`)
-evals/         85-case `pydantic_evals` suite, graders, trial DB lifecycle
-scripts/       Maintainer helper scripts
-tests/         Unit, integration, invariant (`tests/invariants.py`), and live E2E tests
-compose.yaml   Default Compose stack (`api`, `db`, plus optional `local-llm` and `obs` profiles)
-```
+[`architecture.md`](../architecture.md) maps the repository. Python lives in `src/arno/` (agent,
+api, importers, jobs, ledger, tools, engine, db, india), the web app in `web/`, the code sandbox in
+`sandbox/`, role bootstrap in `deploy/`, and the eval suite in `evals/`
+([`harness.md`](harness.md#agent-evals)). `compose.yaml` runs `db`, `api`, and `sandbox`, with the
+optional `obs` and `local-llm` profiles.
 
 ## API surface
 
@@ -57,7 +35,7 @@ The following table summarizes every API router and endpoint group mounted in
 | Home | `GET /api/home` composes account summary, 90-day default projection (configurable `horizon_days`), inbox preview, and recent activity |
 | Ledger | Accounts (`GET/POST/PATCH/DELETE /api/accounts`, `POST /api/accounts/{id}/statement-balance`), movements (`GET/POST /api/movements`, `GET /api/movements/{id}`, `POST /api/movements/{id}/correct`, `GET /api/ledger/span`), categories and rules (`/api/categories`, `/api/category-rules`), uncategorized queue (`GET /api/uncategorized`, `POST /api/uncategorized/answer`), schedules and payment evidence (`/api/schedules`, `GET /api/schedules/upcoming`, `GET /api/schedules/{id}/occurrences/{date}`, `POST/DELETE .../payments`), goals (`/api/goals`), people and payees (`/api/people`, `/api/payees`), settings and memory (`GET/PATCH /api/settings`, `PATCH /api/preferences/{id}/content`), and undo (`POST /api/undo`, `POST /api/undo/{undo_id}`) |
 | Projection | `GET /api/projection` accepts `horizon_days` from 1–3,650, `cut_percent` from 0–50 for reducible everyday spending, optional what-if `changes`, and hypothetical purchase terms (`amount_paise` and `emi_fee_paise` capped at `MAX_PAISE`, `emi_months` 2–48) |
-| Attachments and imports | `POST /api/attachments` (accepts `purpose="statement"` or `"photo"`, up to 25 MB), `DELETE /api/attachments/{id}` (purges stored statement bytes), `GET /api/attachments/{id}` (serves photos and audio with `Cache-Control: private, no-store`), `GET /api/imports`, `GET /api/import-history` (keyset paginated), `GET /api/imports/{id}`, `PATCH /api/imports/{id}/lines/{line_id}`, `POST /api/imports/{id}/password`, `POST /api/imports/{id}/opening`, `POST /api/imports/{id}/commit`, `POST /api/imports/{id}/reject`, and `POST /api/imports/{id}/undo` |
+| Attachments and imports | `POST /api/attachments` (accepts `purpose="statement"` or `"photo"`, up to 25 MB), `DELETE /api/attachments/{id}` (purges stored statement bytes), `GET /api/attachments/{id}` (serves photos and audio with `Cache-Control: private, no-store`), `GET /api/imports`, `GET /api/import-history` (keyset paginated), `GET /api/imports/{id}`, `PATCH /api/imports/{id}/lines/{line_id}`, `POST /api/imports/{id}/password`, `POST /api/imports/{id}/retry`, `POST /api/imports/{id}/opening`, `POST /api/imports/{id}/commit`, `POST /api/imports/{id}/reject`, and `POST /api/imports/{id}/undo` |
 | Capture | `POST /api/transcribe` and `POST /api/transcribe/{attachment_id}` (audio upload and retry, up to 25 MB). Photos attach to chat turns and reach the main agent natively |
 | Recaps | `GET /api/recaps`, `GET /api/recaps/unseen`, `GET /api/recaps/{period_id}`, `GET /api/recaps/{period_id}/rows`, and `POST /api/recaps/{period_id}/seen` |
 | Watch (inbox, questions) | `GET /api/notifications`, `POST /api/notifications/read-all`, `POST /api/notifications/{id}/read`, `POST /api/notifications/{id}/chat`, and CRUD `/api/scheduled-questions` |
@@ -76,12 +54,7 @@ The web app consumes these routes with the [frontend stack](web-interface.md#fro
 **Settings → Diagnostics** shows each role's configured model and host, with an **Open Phoenix**
 link when `ARNO_PHOENIX_UI_URL` is configured.
 
-**Deployment and backups summary:** Arno ships as a Docker Compose stack (`api`, `db`, plus
-optional `local-llm` and `obs` profiles; `obs` is stock Phoenix) published only on loopback and
-exposed privately over Tailscale. The daily `backup_check` job inside `api` runs `pg_dump` into
-restic whenever the last successful backup is over 22 hours old and records success through the
-`backup` database role. See [`self-hosting.md`](../operations/self-hosting.md) for installation, provider retention,
-backup, restore (`arno restore`), and upgrade procedures.
+Compose, backups, restore, and upgrades are in [`self-hosting.md`](../operations/self-hosting.md).
 
 ## Authentication
 
@@ -116,7 +89,7 @@ typed `"delete everything"` phrase. Recovery is editing `.env`: no database stat
 
 Postgres holds all state and asyncio only runs the work. A minute loop inside the API process
 (`src/arno/jobs/loop.py`) fires due scheduled questions and the daily tasks. Work that follows a
-write, such as categorizing a committed import, starts through `spawn` in
+write, such as recomputing baselines after an import commit, starts through `spawn` in
 `src/arno/jobs/background.py`. There is no job table: a restart resumes work from the state each
 feature keeps on its own rows.
 
@@ -130,7 +103,6 @@ The following table lists every task, its trigger, and where its state lives:
 | `pattern_detection` | Nightly at 02:15 and after an import commit | Proposal `dedupe_key` |
 | `recompute_baselines` | Nightly at 02:30, after an import commit, and after an import undo | Recomputed from ledger rows |
 | `backup_check` | Nightly at 03:00 (alerts if no backup succeeded in 48 hours after install grace) | `backup_runs` |
-| `categorize_import` | Spawned after the import commit transaction | `imports.categorize` |
 
 Key properties:
 
@@ -139,8 +111,9 @@ Key properties:
   task holds the erase advisory lock (`ERASE_LOCK_KEY`) shared, so erase-everything refuses while a
   task runs and no task starts during an erase. `drain(timeout)` waits for tasks at shutdown, then
   cancels the rest.
-- **Boot recovery:** `jobs.loop.recover()` respawns categorization for imports whose
-  `imports.categorize` state is `queued` or `running`.
+- **Boot recovery:** A chat turn that crashed mid-run is recovered at startup by
+  `recover_crashed_runs` (`src/arno/agent/history.py`). Spawned work has no recovery step: baselines
+  and patterns recompute nightly from ledger rows.
 - **Scheduled questions:** Rules are RRULEs counted from the question's creation day at
   `notification_time`, in `Asia/Kolkata`. A machine that sleeps through several runs fires the
   question once on wake and moves on from now. A finite rule that has run its `COUNT` turns the
@@ -241,26 +214,20 @@ The following table summarizes Arno's threat model and implemented controls:
 | Secrets typed into chat | Nothing redacts chat input: a secret you type reaches the model provider and is stored in `model_history`. The prompt forbids repeating a password, PIN, OTP, or full card number. Statement passwords use the dedicated import card field, stay in memory only for the unlock, and are never persisted |
 | Data exfiltration through rendered output | Strict CSP (`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, plain-text links in agent replies, and `allowed_file_url_schemes=frozenset()` |
 | Agent-written SQL | `agent_ro` role: `SELECT` only on allowed read views/tables, `default_transaction_read_only = on`, `2s` statement timeout, single extended-protocol statement rolled back after read, `TEMP` revoked, no auth, secret, `undo_log`, or raw ledger-table grants |
-| Agent-written code | `run_python` posts the script to the `sandbox` service: a read-only container on an internal Docker network with no internet and no database route, a non-root user, 512 MB memory, one CPU, a 30-second timeout, a throwaway working directory, and no secrets. The script sees only the files it is sent |
+| Agent-written code | `run_python` posts the script to the `sandbox` service: a read-only container on an internal Docker network with no internet and no database route, a non-root user, 1 GB memory, 2 CPUs, a 90-second timeout per call (server maximum 120), a throwaway working directory, and no secrets. The script sees only the files it is sent |
 | Credential leakage in data exports | JSON and CSV exports skip any table in `SECRET_TABLES` (currently none; `pg_dump` stays complete for backup/restore) |
 | Supply-chain or copyleft dependency | Locked dependency files, a manual permissive-license check when a dependency changes, and `pip-audit` + `pnpm audit` in CI |
 | Upload flood or runaway model spend | 25 MB upload limit, single-user sign-in gate, usage limits, and a fail-closed shared daily spend cap in Postgres (`llm_usage`) |
-| Telemetry data exposure | Phoenix binds to loopback with authentication enabled, stores traces in its own SQLite volume, never in the Arno database, and vision agents disable tracing (`agent.instrument = False`). See [`self-hosting.md`](../operations/self-hosting.md) for provider data-retention policies |
+| Telemetry data exposure | Phoenix binds to loopback with authentication enabled, stores traces in its own SQLite volume, never in the Arno database. See [`self-hosting.md`](../operations/self-hosting.md) for provider data-retention policies |
 
 ### Postgres roles
 
-The following table lists the four Postgres roles configured by `deploy/app-role.sh`:
-
-| Role | Privileges | Access path |
-|---|---|---|
-| `postgres` | Bootstrap superuser, `NULL` password | Local container socket only; TCP refused |
-| `app` | `LOGIN CREATEDB CREATEROLE NOSUPERUSER NOBYPASSRLS NOREPLICATION`, member of `pg_signal_backend`, `ADMIN OPTION` (`INHERIT FALSE, SET FALSE`) on `agent_ro` and `backup` | Password in `POSTGRES_PASSWORD`; owns Arno databases |
-| `agent_ro` | `LOGIN`, `default_transaction_read_only = on`, `statement_timeout = '2s'`, `SELECT` on allowed read views/tables, `TEMP` revoked | Password set at boot from `AGENT_RO_PASSWORD` |
-| `backup` | `LOGIN`, `SELECT` on `public` tables and sequences, `INSERT` on `backup_runs` only, `TEMP` revoked | Password set at boot from `BACKUP_PASSWORD` |
-
-`app` never holds `SUPERUSER`, `BYPASSRLS`, `REPLICATION`, server-file privileges, or
-`session_replication_role`. See [`legacy-upgrades.md`](../operations/legacy-upgrades.md) for
-demoting pre-0.3.0 superuser `app` roles.
+Four roles exist ([`data-and-engine.md`](data-and-engine.md#database-roles)): `postgres` is the
+bootstrap superuser (local socket only), `app` owns the databases (`CREATEDB CREATEROLE`, never
+superuser), and `agent_ro` is the read-only role behind `run_query`. `backup` is a leftover with no
+login and no grants; the daily dump connects as `app`. See
+[`legacy-upgrades.md`](../operations/legacy-upgrades.md) for demoting pre-0.3.0 superuser `app`
+roles.
 
 ## India-specific code
 

@@ -19,8 +19,8 @@ mismatch in trial runs) for two reasons:
 
 - **Native Pydantic modeling:** Models `BaseModel`, `Field`, `ConfigDict`, strict and lax fields,
   frozen models, and aliases without plugins
-  ([Pydantic support](https://pyrefly.org/en/docs/pydantic/)). API payloads, agent write contracts
-  in `src/arno/agent/write_models.py`, and structured outputs are all Pydantic models.
+  ([Pydantic support](https://pyrefly.org/en/docs/pydantic/)). API payloads, tool inputs, and
+  structured outputs are all Pydantic models.
 - **Per-path strictness:** Combines a `strict` preset with rule-by-rule per-path overrides,
   supporting progressive tightening without hiding existing diagnostics
   ([configuration](https://pyrefly.org/en/docs/configuration/),
@@ -50,7 +50,7 @@ signature edit can break callers outside the commit. A full check finishes in ab
 ## Policy
 
 Configuration lives under `[tool.pyrefly]` in [`pyproject.toml`](../../../pyproject.toml). Pyrefly
-checks `src/`, `tests/`, `evals/`, and `scripts/` with `search-path = ["src", "."]`, targeting
+checks `src/`, `tests/`, and `evals/` with `search-path = ["src", "."]`, targeting
 Python 3.14 on Linux (the shipped container platform) so Windows workstations and Linux CI runners
 see the same diagnostics.
 
@@ -73,7 +73,7 @@ strictest to most relaxed.
 |---|---|---|
 | `src/arno/engine/projection.py`, `src/arno/engine/money.py`, `src/arno/india/**` | Adds `explicit-any`, `implicit-bool`, and all `src/**` rules | The pure money core reads no database rows and has no reason for `Any`. Disallowing truthiness on amounts or dates prevents `if amount:` from treating ₹0 as missing. |
 | `src/**` | Adds `no-any-return`, `unannotated-return`, `unknown-return-type`, `implicitly-defined-attribute`, `implicit-reexport` | Shipped code declares explicit return types and attribute definitions. |
-| `evals/`, `scripts/` | Base `strict` preset only | Maintainer tooling uses the global strict baseline without `src/**` return-annotation extras. |
+| `evals/` | Base `strict` preset only | Maintainer tooling uses the global strict baseline without `src/**` return-annotation extras. |
 | `tests/**` | Relaxes `implicit-any` | Pytest injects fixtures as unannotated parameters; annotating every fixture parameter adds no safety. |
 
 `unnecessary-type-conversion` stays disabled globally until database rows and tool payloads have
@@ -112,20 +112,12 @@ Fix the underlying runtime behavior rather than silencing the checker.
 
 ---
 
-## Tightening roadmap
+## Tightening
 
-Strictness tightens incrementally as internal payloads gain typed records. Each step lands as one
-`pyproject.toml` edit together with its fixes; never add a baseline file to hide existing errors.
-
-The following table lists the planned tightening steps and the diagnostic counts measured in `src/`
-on November 10, 2026.
-
-| Step | Rules | Diagnostics in `src/` | Unlocks when |
-|---|---|---|---|
-| 1 | `implicit-bool` across `src/arno/engine/` and `src/arno/tools/` | About 240 | Ready; addresses the same ₹0-versus-missing bug class as the money core |
-| 2 | `explicit-any` and `unknown-*` for `agent/write_models.py` and `tools/projection.py` | Recount before tightening | Tool returns move from `dict[str, Any]` to `TypedDict` models |
-| 3 | `unnecessary-type-conversion` | About 70 | Database rows are typed, making conversions either required or provably redundant |
-| 4 | `explicit-any` across `src/` | About 1,200 | Database rows become typed records instead of `dict[str, Any]` |
+Strictness tightens one `pyproject.toml` edit at a time, together with its fixes (never a baseline
+file that hides errors). The next candidates are `implicit-bool` across `src/arno/engine/` and
+`src/arno/tools/`, then `explicit-any` and `unnecessary-type-conversion` once database rows become
+typed records instead of `dict[str, Any]`.
 
 ---
 

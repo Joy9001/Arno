@@ -17,11 +17,8 @@
 
 <p align="center">
   <img src=".impeccable/mocks/final/shots/02-thread.png" alt="An Arno conversation: the question 'Can I buy a ₹68,000 laptop on the Slice card?' answered with a 'Yes, with a change' affordability card, a 91% floor probability, and a 90-day projection band." width="100%">
-  <br>
-  <sub>Interface design comp; the figures are illustrative.</sub>
+  <br><sub>Interface design comp; the figures are illustrative.</sub>
 </p>
-
-Arno was called Fin-Agent until November 2026. Older links, issues, and backups use that name.
 
 ## What you can ask
 
@@ -29,7 +26,7 @@ Chat in English, Hindi, or Hinglish, by text or voice.
 
 | You say | Arno does |
 |---|---|
-| "Can I buy a ₹68,000 laptop on the Slice card?" | Simulates 16,384 versions of the coming months from your own history and answers yes, yes with a change, or no, with the probability of staying above your floor |
+| "Can I buy a ₹68,000 laptop on the Slice card?" | Simulates 2,048 versions of the coming months from your own history and answers yes, yes with a change, or no, with the probability of staying above your floor |
 | "Where did October go?" | Breaks the month down by category and links the rows behind each total |
 | "If I prepay ₹1 lakh on my loan, how much interest do I save?" | Writes a short Python script over your data, runs it in a sandbox, and shows you the script |
 | "Paid ₹480 for chai with the team, Ravi owes me half" | Logs the spend and Ravi's share at once, with undo |
@@ -37,9 +34,8 @@ Chat in English, Hindi, or Hinglish, by text or voice.
 | A photo of a receipt or a UPI screenshot | Turns it into one transaction and keeps the image |
 
 It also sends reminders for bills, EMIs, and card dues, and reconciles bank and card statements
-through a review screen. Reading rows out of a statement file is being rebuilt, so statement import
-is not available yet. It never moves money, never sees a statement password, and never recommends
-an investment.
+through a review screen, reading the rows out of PDF, spreadsheet, and text statements. It never
+moves money, never sees a statement password, and never recommends an investment.
 
 ## How it works
 
@@ -70,12 +66,12 @@ protects the database at rest. To use Arno from your phone, the host also needs
 git clone https://github.com/Joy9001/Arno.git && cd Arno
 cp .env.example .env      # fill in the secrets and your chat model; .env.example explains each
 docker compose pull api db   # the published images
-docker compose up -d
+docker compose up -d         # the first run also builds the sandbox image locally
 docker compose logs api   # warns if neither ARNO_OWNER_EMAIL nor ARNO_PASSPHRASE is set
 ```
 
 Tracing is off by default. To turn it on, start the optional Phoenix service with
-`docker compose --profile obs up -d`, fill in the four `PHOENIX_*` secrets in `.env`, and set
+`docker compose --profile obs up -d`, fill in the three `PHOENIX_*` secrets in `.env`, and set
 `OTEL_EXPORTER_OTLP_ENDPOINT=http://phoenix:6006`.
 
 Set `ARNO_OWNER_EMAIL` (your Tailscale login) or `ARNO_PASSPHRASE` in `.env`, then open
@@ -92,7 +88,7 @@ prints. Tailscale tells Arno who you are, so `ARNO_OWNER_EMAIL` is all the sign-
 
 The [self-hosting guide](docs/arno/operations/self-hosting.md) covers the rest: models (cloud or
 local Ollama), what each provider receives, ports, backups and restore, updates, and
-[upgrading from Fin-Agent](docs/arno/operations/legacy-upgrades.md#upgrade-from-fin-agent).
+[moving a pre-baseline database](docs/arno/operations/legacy-upgrades.md#move-to-the-baseline-schema).
 
 <details>
 <summary>The <code>arno</code> command</summary>
@@ -141,11 +137,10 @@ Tests need a scratch database whose name ends in `_test`, and they can never cal
 
 ## Status
 
-0.2.0 is the first release under the Arno name. `plan.md` counts the project as
-[shipped](docs/arno/plan.md#what-shipped-means) once someone else installs it from the docs alone
-and after four weeks of daily use. The [completion checklist](docs/arno/completion-checklist.md)
-tracks what's left. India is the only country implemented; everything India-specific is in
-`src/arno/india/`.
+[`plan.md`](docs/arno/plan.md#what-shipped-means) counts the project as shipped once someone else
+installs it from the docs alone and after four weeks of daily use; the
+[completion checklist](docs/arno/completion-checklist.md) tracks what's left. India is the only
+country implemented, and its logic lives in `src/arno/india/`.
 
 ## License
 

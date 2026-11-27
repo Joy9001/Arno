@@ -6,13 +6,13 @@ which is separate from cost.
 
 ## Usage log
 
-Every model response writes one row to `llm_usage` (migration `0045`): `created_at`, `role`
-(`chat`, `summary`, `parse`, `categorize`, `vision`, `briefing`, or `stt`), `model`,
+Every model response writes one row to `llm_usage` (created in the baseline): `created_at`, `role`
+(free text; only `chat` and `stt` write rows today), `model`,
 `input_tokens`, `output_tokens`, and `usd`. The `agent_ro` role has no grant on the table, because
 spend is operational data, not ledger data. A `pg_dump` carries it like any other table.
 
 `usage_hooks(role)` in `src/arno/agent/usage.py` is a core PydanticAI `Hooks` capability attached to
-each agent. Its `before_model_request` hook checks the cap, and its `after_model_request` hook
+the chat agent. Its `before_model_request` hook checks the cap, and its `after_model_request` hook
 records the response. The cost is the response's `usage.cost`, which PydanticAI computes from the
 `genai-prices` catalog. There is no pricing module, retry-aware accounting, or per-run budget.
 
@@ -35,14 +35,9 @@ of `usd` since the last midnight in `Asia/Kolkata`, so it resets at midnight IST
 
 ## Unpriced models
 
-`genai-prices` does not price every model. When it returns no cost, `record_usage` logs a warning
-and records `$0`, so those calls never count toward the cap. In particular, `genai-prices` does not
-price OpenCode-routed models such as DeepSeek on OpenCode Go, so OpenCode traffic is logged with
-tokens but with `usd = 0` and is not capped. Local endpoints (Ollama) are unpriced for the same
-reason. If a paid model that the catalog lacks becomes the default, add a per-model price override
-then.
+When `genai-prices` returns no cost (OpenCode-routed models, local Ollama), `record_usage` logs a
+warning and records `$0` with the tokens, so those calls never count toward the cap. If a paid
+model the catalog lacks becomes the default, add a per-model price override then.
 
-## Tracing
-
-Tracing is independent of cost. Phoenix prices spans from its own catalog, so treat its cost totals
-as indicative; `llm_usage` is the source of truth for the cap.
+Tracing is independent: Phoenix prices spans from its own catalog, so `llm_usage` stays the source
+of truth for the cap ([`observability.md`](../operations/observability.md)).

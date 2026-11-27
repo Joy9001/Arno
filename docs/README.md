@@ -30,7 +30,7 @@ Start with these three root files.
 
 | Document | Owns |
 |---|---|
-| [`arno/plan.md`](arno/plan.md) | Product scope, stack choices, architecture rules, L0–L10 milestones, open questions, and shipped criteria |
+| [`arno/plan.md`](arno/plan.md) | Product scope, stack choices, architecture rules, what is built, open questions, and shipped criteria |
 | [`arno/architecture.md`](arno/architecture.md) | End-to-end system architecture, control model, trust boundaries, reliability, success measures, and system diagrams |
 | [`arno/completion-checklist.md`](arno/completion-checklist.md) | Open owner deployment, real-data, device, and human ship gates |
 
@@ -41,7 +41,7 @@ Technical design and contracts for each subsystem.
 | Document | Owns |
 |---|---|
 | [`arno/specs/data-and-engine.md`](arno/specs/data-and-engine.md) | Database schema, trust boundaries and write tiers, projection and affordability engine, pattern detection, money calculators, recaps, and financial invariants |
-| [`arno/specs/tools.md`](arno/specs/tools.md) | Contracts for the 3 read tools (`run_query`, `project`, `run_python`), 4 write tools, and web search |
+| [`arno/specs/tools.md`](arno/specs/tools.md) | Contracts for the 3 read tools (`run_query`, `project`, `run_python`), 6 write tools, and web search |
 | [`arno/specs/harness.md`](arno/specs/harness.md) | The plain PydanticAI agent, its capabilities, prompt discipline, history storage, and eval harness |
 | [`arno/specs/import.md`](arno/specs/import.md) | Statement readers, extraction, verification checks, reconciliation, transfer and card-credit decisions, post-commit categorization, photos, and voice |
 | [`arno/specs/cost-tracking.md`](arno/specs/cost-tracking.md) | The `llm_usage` log, the shared daily spend cap, and unpriced-model handling |
@@ -62,19 +62,18 @@ Procedures for running, observing, and maintaining an Arno instance.
 
 ### Planning (`arno/planning/`)
 
-Forward-looking scope boundaries and unbuilt proposals.
+Scope boundaries and historical planning records.
 
 | Document | Owns |
 |---|---|
 | [`arno/planning/parked.md`](arno/planning/parked.md) | Features kept deliberately out of scope, each with its rationale, future shape, and revisit trigger |
-| [`arno/planning/capability-catalog.md`](arno/planning/capability-catalog.md) | Unbuilt capability proposals (Tiers 2–4), priority order, external-capability rules, and external tool lookup |
-| [`arno/planning/complexity-audit.md`](arno/planning/complexity-audit.md) | Whole-repo complexity and over-engineering audit, target simplifications, and Grounded GenUI blueprint |
-| [`arno/planning/simplification-plan.md`](arno/planning/simplification-plan.md) | Step-by-step execution plan (Phases 0–5) implementing the locked-in simplified architecture |
+| [`arno/planning/complexity-audit.md`](arno/planning/complexity-audit.md) | Historical whole-repo complexity and over-engineering audit, target simplifications, and Grounded GenUI blueprint |
+| [`arno/planning/simplification-plan.md`](arno/planning/simplification-plan.md) | Historical execution plan (Phases 0–5) for the locked-in simplified architecture |
 | [`arno/planning/drift-root-cause.md`](arno/planning/drift-root-cause.md) | Root-cause analysis of why over-engineering accumulated, and the systemic causes behind it |
 
 ### Diagrams (`arno/diagrams/`)
 
-Architecture and workflow diagrams (`.png`, `.svg`, `.html`, and `.md` notes) embedded by
+Architecture and workflow diagrams (`.html` source, `.png` export, and `.md` note) embedded by
 [`README.md`](../README.md), [`architecture.md`](arno/architecture.md), and the subsystem specs.
 
 ---
@@ -159,13 +158,9 @@ following project rules specify a choice, they take precedence over the guide:
 
 ### Verification
 
-The `google-developer-style` plugin is enabled in `.claude/settings.json`. Before finishing a
-documentation change:
+Before finishing a documentation change:
 
-1. Run `style_check.py` on every edited document and resolve all real findings. Known acceptable
-   false positives in Arno docs are _holiday_ (Indian bank holidays), _allowlist_ used as a noun,
-   _MAD_ (median absolute deviation), and _off the_ (matched against the idiom "off the
-   reservation").
+1. Check each edited document against the Google developer documentation style guide.
 2. Verify that every relative Markdown link, `#anchor`, and embedded diagram path resolves.
 3. Confirm that `docs/README.md` indexes every living document in `docs/arno/` and that no removed
    or archived document remains linked from active docs or code comments.

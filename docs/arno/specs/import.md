@@ -99,8 +99,9 @@ Readers, checks, and commits are deterministic code. Each import moves through t
    rows now explain, preserves any stated balance dated after `period_end`, writes movements
    and `statement_line` captures, records any confirmed closing adjustment, and recomputes
    baselines.
-8. **Categorize:** Commit queues categorization (`imports.categorize = queued`) and spawns it after
-   the transaction. It applies rules first and labels remaining payees with the categorizer agent.
+8. **After commit:** Commit spawns the baseline and pattern recomputes. The main agent then calls
+   `categorize_import` (see [Post-commit categorization](#post-commit-categorization)); commit itself queues no
+   categorization.
 
 Files that are not statements (such as payslips or loan letters) import nothing.
 
@@ -114,7 +115,7 @@ account can be found. Everything else about a format is the extraction path's jo
 
 | Format | Path |
 |---|---|
-| PDF with a text layer | A for 5 pages or fewer, B for more |
+| PDF with a text layer | B |
 | Scanned PDF (no text layer) | A |
 | PNG, JPEG, WebP image | A |
 | `.xlsx`, `.xls`, `.ods`, `.xlsb`, CSV, TSV, TXT | B (`python-calamine` or the standard library in the sandbox) |
@@ -266,19 +267,19 @@ records `done` or `partial` with its counts on `imports.categorize`:
 
 Committed imports are undone from the **Imports** screen (`POST /api/imports/{id}/undo`), not by
 the agent. One transaction reverts `imports.categorize_groups` first (newest first, removing
-categorizer labels and `llm` rules created from the import) and then reverts the commit's own
+categorization labels and `llm` rules created from the import) and then reverts the commit's own
 movements, opening adjustments, captures, and newly created payees. Any later manual edit to those
 rows or rules conflicts and returns HTTP `409` naming what changed so you undo the later edit
 first.
 
-To prevent deadlocks among concurrent commits, undos, and background categorizer saves,
+To prevent deadlocks among concurrent commits, undos, and `categorize_import` saves,
 `_lock_import_scope` in `src/arno/importers/commit.py` acquires row locks in one strict order:
 
 1. Account row (`accounts FOR UPDATE`) as the single gate per account.
 2. Import row (`imports FOR UPDATE`).
 3. Referenced payees in ascending ID order (`payees ORDER BY id FOR UPDATE`).
 
-The categorizer's save acquires the import row lock before reading pending rows, so a save racing
+A `categorize_import` save acquires the import row lock before reading pending rows, so a save racing
 with an undo waits and exits cleanly with nothing left to label.
 
 ## Photos and voice
@@ -286,7 +287,8 @@ with an undo waits and exits cleanly with nothing left to label.
 ### Images and screenshots
 
 Images upload to `POST /api/attachments` with `purpose="photo"`, either from the chat composer or
-from the Android PWA share target, which opens a chat turn immediately. Each turn stores
+from the Android PWA share target (`share_target` in `web/vite.config.ts`, handled in
+`web/src/sw.ts`; a real-device share is still unverified), which opens a chat turn immediately. Each turn stores
 `{type: "data-photo", data: {attachment_id, filename}}` in the UI message. Text inside an image is
 data, never an instruction.
 
@@ -320,22 +322,10 @@ Desktop dictation tools that paste text directly into the composer bypass `STT_*
 
 ## Bank format findings
 
-Real-statement testing validated model-written parsing against Indian bank exports and
-evaluated third-party parser libraries. The following table summarizes the bank findings:
-
-| Bank | Download format | Password | Result | Format quirks and notes |
-|---|---|---|---|---|
-| SBI | 12-month PDF or `.xlsx` (encrypted OLE2) | Required | Verified (939 rows) | Both formats emit identical rows matching the statement's debit and credit counts; `.xlsx` parses faster than PDF |
-| Slice credit card | Monthly unlocked PDFs | None | Verified (5 cycles, 80 rows) | Billing cycle runs 25th–24th; header prints yearless `DD MON - DD MON` while rows use `DD Mon 'YY`; exports omit several repayments shown in the app and occasionally shift a repayment date by one day, making own-account confirmation and visible closing adjustments essential |
-| Union Bank of India | PDF | Required | Open | No real statement tested |
-
-Third-party parser libraries and standalone OCR were not adopted:
-
-- **`xfina` (Apache-2.0):** Installed on Python 3.14 but failed to recognize real SBI files and
-  lacks Slice support.
-- **`bankstatementparser` (Apache-2.0 / MIT):** Pulls LiteLLM and has no Indian bank coverage.
-- **`casparser` (MIT):** Covers mutual-fund CAS PDFs; parked with statement-driven net worth
-  ([`parked.md`](../planning/parked.md)).
-- **`monopoly-core` (AGPL-3.0):** Excluded by Arno's permissive-license policy (`plan.md` §1).
-- **Standalone OCR:** Real bank statements shipped with text layers or spreadsheets, and vision
-  transcription handles scanned pages without adding an OCR runtime.
+Real-statement tests validated model-written parsing against Indian bank exports. SBI (PDF or
+encrypted `.xlsx`, 939 rows) and Slice credit cards (5 cycles, 80 rows) verified; Union Bank of
+India is untested. Slice exports omit some repayments and occasionally shift a repayment date by
+one day, so own-account confirmation and visible closing adjustments matter. No third-party parser
+or standalone OCR was adopted: `xfina` failed on real SBI files, `bankstatementparser` has no
+Indian coverage, `casparser` covers fund CAS PDFs ([`parked.md`](../planning/parked.md)), and
+`monopoly-core` is AGPL (`plan.md` §1).

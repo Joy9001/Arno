@@ -11,7 +11,7 @@ names are part of the persisted contract because stored conversations replay his
 
 ![Reads compute; every write is a direct call](../diagrams/sd-tool-surface.png)
 
-_Figure: The tool surface. The model calls three read tools and four write tools directly, plus web
+_Figure: The tool surface. The model calls three read tools and six write tools directly, plus web
 search. Two writes ask for a confirm tap in specific cases
 ([diagram note](../diagrams/sd-tool-surface.md))._
 
@@ -65,59 +65,19 @@ non-persistent dated what-if `changes`, and judges a `hypothetical` purchase (`y
 `no`) with verified tradeoffs. Verdicts come exclusively from the engine; when no liquid account
 has a known balance, the model states what is missing instead of quoting balances or probabilities.
 
-**Input:** Pydantic models in `src/arno/tools/projection.py`:
+**Input:** `horizon_days` (1 to 3,650), an optional `hypothetical` purchase (`amount_paise`, `date`,
+and a payment `method` of `account`, `card`, or `emi`), and an optional list of 1 to 12 dated
+`changes`. The models in `src/arno/tools/projection.py` own the fields.
 
-```python
-project(
-    horizon_days: int | None = None,             # 1 to 3,650 (minimum; engine extends as needed)
-    hypothetical: ProjectHypothetical | None = None,
-    changes: list[ProjectChange] | None = None,  # 1 to 12 dated what-if changes
-)
-
-class ProjectHypothetical:                       # extra="forbid"
-    amount_paise: int
-    date: str                                    # YYYY-MM-DD
-    method: Literal["account", "card", "emi"] = "account"
-    emi_months: int | None = None                # 2 to 48; defaults to 3
-    account: str | None = None                   # card name; best card if omitted
-    emi_rate_percent: float | None = None        # annual rate in percent
-    emi_fee_paise: int | None = None
-    no_cost: bool = False
-```
-
-Each item in `changes` is discriminated by `kind` (`stop_income`, `pause_schedule`,
-`change_amount`, `add_recurring`, `one_time`) with `YYYY-MM-DD` dates, an optional inclusive
-`until`, and a positive integer `amount_paise`.
-
-**Output:**
-
-```python
-{
-  "as_of": str, "horizon_days": int,
-  "floor": Money, "floor_set": bool,
-  "floor_probability": float, "floor_threshold": float,
-  "median_low": {"date": str, "amount": Money} | None,
-  "p10_low": Money, "first_floor_crossing": str | None,
-  "goals": [{"id", "name", "target": Money, "saved": Money, "remaining_after_plan": Money,
-             "deadline", "completes_on", "slips_days", "reached", ...}],
-  "obligations_met": bool,
-  "safe_to_spend": {"amount": Money, "binding": "floor" | "obligation",
-                    "binding_date": str} | None,
-  "data_quality": {"balance_ages", "baseline_sources", "gaps", "setup_gaps", "simulation", ...},
-  "source_ids": {"accounts", "cards", "schedules", "payees", "goals", "categories"},
-  "optimistic": {...} | None,
-  # Present when hypothetical is passed:
-  "verdict": "yes" | "yes-but" | "no", "verdict_reason": str,
-  "tradeoffs": [...], "goal_slips": [...], "hypothetical": {...}, "baseline": {...} | None,
-  # Present when changes is passed:
-  "scenario": {"changes": [...], "assumptions": [...], "runway_days": int | None,
-               "holds": bool, "reason": str, "baseline": {...}},
-}
-```
+**Output:** The forecast against the floor, `safe_to_spend`, goal effects, and `data_quality` (balance
+ages, baselines, gaps), with `verdict` (`yes`, `yes-but`, or `no`), `verdict_reason`, and
+`tradeoffs` when `hypothetical` is passed, and a `scenario` with `holds` and `runway_days` when
+`changes` is passed. `src/arno/tools/projection.py` owns the exact shape. Unknown balances stay
+`null`; the model states what is missing instead of guessing.
 
 **Logic:** Validates the inputs, loads a `REPEATABLE READ` ledger snapshot, resolves schedule,
 detected-series, and goal names, and runs the pure engine off the event loop. Emits a projection
-`data-card` carrying the daily curve and full sources. For simulation mechanics and scenario rules, see
+card (UI-only curve data, [web interface](web-interface.md#agent-and-conversation-views)). For simulation mechanics and scenario rules, see
 [data-and-engine.md](data-and-engine.md#projection-engine) and
 [data-and-engine.md](data-and-engine.md#affordability).
 
@@ -242,7 +202,7 @@ class MovementChanges:              # extra="forbid"; every field optional
 ```
 
 **Output:** `{"status": "corrected" | "deleted", "undo_id": str | None, "summary": str,
-"rule": str | None, "rows_changed": int, "movement": dict}`. The UI receives a `correction` card.
+"rule": str | None, "rows_changed": int, "movement": dict}`. 
 
 **Logic:** Every edit updates the movement in place, so `movement_id` never changes: labels update
 `movement_legs`, `date` and `one_off` update `movements`, and amount or account edits rewrite the
@@ -266,19 +226,9 @@ negative when a card is in credit). Adding a card requires a positive `credit_li
 states them.
 
 **Input:** `update_setup(entity, action: Literal["add", "update", "archive"], data: SetupData)`.
-
-| Entity | Model fields |
-|---|---|
-| `account` | `name`, `new_name`, `kind` (`bank`, `card`, `cash`, `wallet`, `loan`, `asset`), `institution`, `last4`, `opening_balance_rupees`, `as_of`, `liquid`, `credit_limit_rupees`, `statement_day`, `due_day`, `emi_rate_percent`, `emi_fee_paise`, `finance_rate_percent` (percent per month, stored as annual bps), `min_due_percent`, `min_due_floor_paise`, `rate_percent`, `tenure_months`, `active` |
-| `balance` | `account`, `balance_rupees`, `as_of` |
-| `schedule` | `name`, `new_name`, `kind`, `subtype`, `amount_rupees`, `account`, `category`, `rule`, `starts`, `ends`, `confirmed`, `holiday_adjust`, `active` |
-| `goal` | `name`, `new_name`, `target_rupees`, `deadline`, `priority` (1-5), `status` |
-| `category` | `name`, `new_name`, `reducible` |
-| `payee` | `name`, `new_name`, `kind`, `upi_id`, `default_category`, `create_person_account`, `active` |
-| `settings` | `floor_rupees`, `base_currency`, `time_zone`, `default_horizon_days`, `notification_time`, `weekly_briefing_dow`, `reminder_lead_days`, `display_name` |
-| `scheduled_question` | `id`, `prompt`, `rule` |
-| `baseline` | `category`, `amount_per_day_rupees` |
-| `preference` | `id`, `text`, `kind` (`preference`, `fact`, `rule`), `subject` |
+`entity` is one of `account`, `balance`, `schedule`, `goal`, `category`, `payee`, `settings`,
+`scheduled_question`, `baseline`, or `preference`. `SetupData` in `src/arno/tools/write.py` owns the fields
+per entity, and the tool docstring tells the model which apply.
 
 A `preference` is a lasting memory. `add` saves one; a stable `subject` makes a contradicting fact
 replace the active value for the same `(kind, subject)` while `undo_log` keeps the old one.
@@ -287,8 +237,7 @@ Settings and undoable). A memory never stores a number the ledger owns. Permanen
 Settings-only (`delete_preference_for_good`), so every agent write stays undoable.
 
 **Output:** `{"status": "saved", "undo_id": str | None, "summary": str, "result": dict}`; the
-`scheduled_question` and `baseline` results omit `"result"`. The UI receives a `setup` card with
-undo.
+`scheduled_question` and `baseline` results omit `"result"`. 
 
 **Logic:** Validates entity fields and RRULE syntax, applies the write inside one `write_group`
 (creating accounts and equity adjustments for `account`, `balance`, and `goal`;
@@ -306,13 +255,13 @@ conversation when omitted.
 **Input:** `undo(undo_id: str | None = None)`
 
 **Output:** `{"status": "undone" | "already_undone" | "conflict", "summary": str, "conflicts":
-[...], "undo_undo_id": str | None}` plus an `undo` card.
+[...], "undo_undo_id": str | None}`.
 
 **Logic:** Refuses committed imports (directing the user to the Imports screen), returns
 `already_undone` if `undone_at` is set, returns `conflict` without mutating rows if a later write
 left any row in the group in a different state, and otherwise replays the group's `snapshot` backwards
-in one transaction. An undo is itself a write group, so it can be undone. The card's **Undo** button calls this same service
-over REST.
+in one transaction. An undo is itself a write group, so it can be undone. The card's **Undo** button
+calls this same service over REST.
 
 ### `import_statement`
 
@@ -332,24 +281,21 @@ import_statement(
 )
 ```
 
-**Output:** On inspect (`script` and `statement` omitted), returns `needs_password` with an Unlock
-`data-card`, `ready_script` with `{attachment_id, filename, kind, pages, preview}`, or
-`ready_vision` with rendered page PNGs (`BinaryContent` in `ToolReturn.content`). On submit
-(`script` or `statement`), returns `{"ok": false, "error": ...}` when a script or balance check
-fails, or `{"ok": true, "import_id", "status", "account", "period", "counts", ...}` with an
-assistant-side `import` `data-card`.
+**Output:** On inspect (`script` and `statement` omitted), `needs_password`, `ready_script`, or
+`ready_vision` (rendered page images). On submit, `{"ok": false, "error": ...}` when a script or
+balance check fails, else `{"ok": true, "import_id", "status", "account", "period", "counts", ...}`.
+[import.md](import.md) owns the flow and the review card.
 
 ### `categorize_import`
 
 **Tier:** Always instant, with each save recorded as an undoable write group linked to
 `imports.categorize_groups`.
 
-**Purpose:** Applies deterministic category rules and 60-day refund matches on a committed import,
-returns remaining uncategorized payees in batches of up to 50, and saves the main agent's
-classifications.
+**Purpose:** After the user commits an import, applies category rules and refund matches, returns
+the remaining uncategorized payees in batches of up to 50, and saves the main agent's `answers`
+(`{key, category, confidence}`). [import.md](import.md) owns the behavior.
 
-**Input:** `categorize_import(import_id: str, answers: list[Answer] | None = None)` where each
-`Answer` is `{key, category, confidence: "high" | "low"}`.
+**Input:** `categorize_import(import_id: str, answers: list[Answer] | None = None)`.
 
 **Output:** `{"import_id", "status": "needs_answers" | "done", "categories", "pending_payees",
 "remaining_after_batch", "labeled", "uncategorized"}`.

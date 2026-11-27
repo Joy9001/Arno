@@ -1,8 +1,8 @@
 # Self-hosting Arno
 
-This guide owns installation, model setup, privacy and provider retention, backups, restore,
+This guide owns installation, model setup, privacy, backups, restore,
 updates, security posture, and troubleshooting for a single-user Arno instance; see
-[legacy upgrades](legacy-upgrades.md) for pre-0.3.0 migrations,
+[legacy upgrades](legacy-upgrades.md) for moving a pre-baseline install,
 [observability](observability.md) for optional Phoenix tracing, and
 [development operations](development-operations.md) for maintainer workflows.
 
@@ -14,8 +14,6 @@ remain out of scope ([`parked.md`](../planning/parked.md)).
 
 ## Prerequisites
 
-The following table lists the host requirements for running Arno.
-
 | Requirement | Reason |
 |---|---|
 | An x86-64 Linux host, Docker Desktop, or a VPS with Docker Compose | The published images target `amd64` |
@@ -26,20 +24,12 @@ The following table lists the host requirements for running Arno.
 
 ### Enable host disk encryption
 
-Arno does not encrypt the database internally. The database files, Docker volumes, and
-pre-migration dumps rely on host disk encryption. Enable encryption before recording real
-transactions. On Windows, run `manage-bde` from an elevated prompt.
-
-- **Windows:** Enable BitLocker on the system and data volumes. Check state with
-  `manage-bde -status` and enable it with `manage-bde -on C: -RecoveryPassword`.
-- **Linux:** Enable LUKS on the root or data volume. Confirm with `lsblk -f` (look for
-  `crypto_LUKS`) and `cryptsetup status <name>`. A cloud VPS disk-encryption option counts only
-  when the provider encrypts the block device; the provider can still read a running VPS (see
-  [Security and privacy posture](#security-and-privacy-posture)).
-- **macOS:** Enable FileVault. Confirm that `fdesetup status` reports `FileVault is On.`
-
-Stop and enable disk encryption first if it is off. No application setting replaces full-disk
-encryption on a stolen device.
+Arno does not encrypt the database internally, so the database files, Docker volumes, and
+pre-migration dumps rely on host disk encryption. Enable it before recording real transactions:
+BitLocker on Windows (`manage-bde -status`), LUKS on Linux (`lsblk -f` shows `crypto_LUKS`), or
+FileVault on macOS (`fdesetup status`). A cloud VPS disk-encryption option counts only when the
+provider encrypts the block device, and the provider can still read a running VPS (see
+[Security and privacy posture](#security-and-privacy-posture)).
 
 ---
 
@@ -54,9 +44,8 @@ git clone https://github.com/Joy9001/Arno.git
 cd Arno
 ```
 
-Release images publish to `ghcr.io/joy9001/arno:<version>`. [`compose.yaml`](../../../compose.yaml) pins
-`ARNO_VERSION` to the version in [`pyproject.toml`](../../../pyproject.toml). You can also build
-locally with `docker compose up -d --build`.
+Release images publish to `ghcr.io/joy9001/arno:<version>`, which [`compose.yaml`](../../../compose.yaml)
+pins through `ARNO_VERSION`. You can also build locally with `docker compose up -d --build`.
 
 On Windows, preserve the `*.sh text eol=lf` rule in `.gitattributes` and avoid CRLF checkouts. The
 database init script is a shell script, and CRLF line endings break it.
@@ -74,14 +63,13 @@ Set distinct long random values for at least the following variables:
 ```dotenv
 POSTGRES_PASSWORD=<long random hex>
 AGENT_RO_PASSWORD=<long random hex>
-BACKUP_PASSWORD=<long random hex>
 RESTIC_PASSWORD=<long random, stored off this machine>
 RESTIC_REPOSITORY=/backups/restic
 ARNO_OWNER_EMAIL=<your Tailscale login>
 # ARNO_PASSPHRASE=<optional; a long random phrase>
 ```
 
-Generate the three database passwords with `openssl rand -hex 32`. Use hexadecimal rather than
+Generate the two database passwords with `openssl rand -hex 32`. Use hexadecimal rather than
 base64 because `/` and `+` break the `DATABASE_URL` URI in `compose.yaml`. `POSTGRES_PASSWORD` sets
 the password for `app` (the non-superuser database owner); the `postgres` bootstrap superuser has no
 network password and accepts connections over the container's local socket only. Any strong
@@ -92,22 +80,10 @@ Set at least one of `ARNO_OWNER_EMAIL` and `ARNO_PASSPHRASE`; with neither, ever
 returns `401`. Without Tailscale, set `ARNO_PASSPHRASE` and, over plain `http`,
 `ARNO_COOKIE_SECURE=0` to open Arno on the host itself.
 
-Tracing is optional. If you enable the `obs` profile (see [Observability](#observability)),
-generate three distinct long random values on the host and never paste them into chat:
+Tracing is optional; its secrets and setup live in [observability](observability.md).
 
-```dotenv
-PHOENIX_SECRET=<long random; Phoenix auth secret>
-PHOENIX_ADMIN_SECRET=<long random; Phoenix admin secret>
-PHOENIX_DEFAULT_ADMIN_INITIAL_PASSWORD=<long random; initial Phoenix login>
-```
-
-`PHOENIX_ADMIN_SECRET` must be at least 32 characters long, contain a digit and a lowercase letter,
-and differ from `PHOENIX_SECRET`. Compose also uses it as the default local bearer credential for
-trace export so first start needs no Phoenix API key. If any Phoenix variable is empty, Phoenix
-restart-loops while the API and PostgreSQL keep running; stop it with `docker compose stop phoenix`.
-
-Find your tailnet hostname with `tailscale status --json` (read `Self.DNSName`) or in the Tailscale
-admin console. It has the form `mini-pc.tail1234.ts.net`.
+Find your tailnet hostname with `tailscale status --json` (read `Self.DNSName`); it looks like
+`mini-pc.tail1234.ts.net`.
 
 ### Additional instance settings
 
@@ -127,10 +103,7 @@ that control security headers, sessions, background tasks, backups, and UI links
 | `ARNO_NOTIFY_WEBHOOK_URL` | Unset | Posts each new inbox item to this URL. An `api.telegram.org` bot URL (with `chat_id` in the query) receives the form field `text`; any other URL, such as an ntfy topic, receives a plain-text body with a `Title` header. Items carry amounts and merchant names, so use a channel you trust. |
 | `ARNO_SANDBOX_URL` | `http://sandbox:8001` | Address of the isolated code sandbox the `run_python` tool posts to. Compose sets it; for `uv run arno serve` on the host, run the sandbox container and point at its published port. |
 | `BRAVE_API_KEY` | Unset | Enables Brave Search for models without built-in web search. Without it and without a built-in search model, the agent has no web search. |
-| `ARNO_PHOENIX_UI_URL` | Unset | Browser URL for Phoenix (for example, `http://127.0.0.1:6006`). When set, **Settings** displays a link to open Phoenix; Arno never derives this URL from the collector endpoint. |
 | `ARNO_ENV_FILE` | `.env` | Environment file read by `api` in Compose. Override only for isolated checks. |
-| `PHOENIX_CSRF_TRUSTED_ORIGINS` | `http://127.0.0.1:6006` | Trusted CSRF origin list for the Phoenix UI. |
-
 ### Start the stack
 
 Pull the published images, start the services, and inspect the API logs:
@@ -144,14 +117,9 @@ docker compose logs -f api
 First boot applies migrations and warns if neither `ARNO_OWNER_EMAIL` nor `ARNO_PASSPHRASE` is
 set. Configure `tailscale serve` (below), then open the `ts.net` address on a tailnet device.
 
-Verify the API health endpoint:
-
-```bash
-curl -s http://127.0.0.1:${ARNO_API_PORT:-8000}/api/health
-```
-
-The endpoint returns database connectivity and schema version. Because the API publishes on
-`127.0.0.1` only, it is unreachable from the LAN or public internet.
+Verify with `curl -s http://127.0.0.1:${ARNO_API_PORT:-8000}/api/health`, which returns database
+connectivity and schema version. The API publishes on `127.0.0.1` only, so it is unreachable from
+the LAN or public internet.
 
 ### Enable HTTPS over Tailscale
 
@@ -167,16 +135,15 @@ the `Tailscale-User-Login` header, which `ARNO_OWNER_EMAIL` matches. Keep `api` 
 header is only as trustworthy as the path to it, so never publish the port beyond `127.0.0.1`
 or put another proxy in front. Run `docker compose up -d` after changing `.env`.
 
-On Android, open Arno in Chrome and install the PWA. The PWA share target lets you send UPI
-screenshots directly from GPay or PhonePe into Arno.
+On Android, open Arno in Chrome and install the PWA; its share target takes UPI screenshots from
+GPay or PhonePe.
 
 ### Configure ports on a shared host
 
-If `5433`, `8000`, or `6006` is in use on the host, override `ARNO_DB_PORT`, `ARNO_API_PORT`, or
-`PHOENIX_UI_PORT` in `.env` and point `tailscale serve --bg` at `${ARNO_API_PORT}`. Running a
-second Arno stack on the same host also requires setting `COMPOSE_PROJECT_NAME` (or passing
-`-p <name>` to every command), because `compose.yaml` sets `name: arno`. The optional `ollama`
-profile binds a fixed loopback port (`11434`), so only one stack per host can run it.
+If `5433`, `8000`, or `6006` is in use, override `ARNO_DB_PORT`, `ARNO_API_PORT`, or
+`PHOENIX_UI_PORT` in `.env` and point `tailscale serve --bg` at `${ARNO_API_PORT}`. A second stack
+on one host also needs its own `COMPOSE_PROJECT_NAME` (or `-p <name>`), and only one stack per host
+can run the `local-llm` profile, which binds loopback port `11434`.
 
 ---
 
@@ -215,21 +182,13 @@ CHAT_MODEL=<exact, dated model id>
 LLM_CONTEXT_WINDOW=<server context window>
 ```
 
-For OpenCode Go, point `CHAT_BASE_URL` at the OpenCode endpoint with the default OpenAI-compatible
-adapter.
+For OpenRouter (`CHAT_PROVIDER=openrouter`), leave `CHAT_BASE_URL` unset to use the native
+adapter. For OpenCode Go, point `CHAT_BASE_URL` at its endpoint with the OpenAI-compatible adapter.
 
-For OpenRouter (`CHAT_PROVIDER=openrouter`), leave `CHAT_BASE_URL` unset or set it to
-`https://openrouter.ai/api/v1` to use the native OpenRouter adapter.
-
-For Anthropic, leave `CHAT_BASE_URL` unset to use the default Messages API endpoint. Both standard
-Console API keys and eligible plan-funded Console credits use this route:
-
-```dotenv
-CHAT_PROVIDER=anthropic
-CHAT_API_KEY=<Console API key>
-CHAT_MODEL=<exact Claude model id>
-LLM_CONTEXT_WINDOW=200000
-```
+For Anthropic, leave `CHAT_BASE_URL` unset to use the default Messages API endpoint, and set
+`CHAT_PROVIDER=anthropic`, `CHAT_API_KEY=<Console API key>`, `CHAT_MODEL=<exact Claude model id>`,
+and `LLM_CONTEXT_WINDOW=200000`. Both standard Console keys and plan-funded Console credits use
+this route.
 
 Do not use free-tier endpoints for real statements: free tiers often train on or retain prompts.
 
@@ -251,8 +210,7 @@ LLM_CONTEXT_WINDOW=128000
 ```
 
 `OLLAMA_CONTEXT_LENGTH` (derived from `LLM_CONTEXT_WINDOW` in `compose.yaml`) must match the
-context window the server uses, or Ollama truncates long histories silently. Arno works with local
-models, though it is designed for frontier models.
+context window the server uses, or Ollama truncates long histories silently.
 
 ### Speech-to-text
 
@@ -266,11 +224,11 @@ STT_API_KEY=<key>
 STT_MODEL=<exact model id>
 ```
 
-- **`STT_LANGUAGE`:** Pins the spoken language (for example, `en`, which also handles Hinglish
-  written in Latin script). Leave unset to auto-detect; short clips often misdetect when unset.
-- **`STT_PAYEE_CONTEXT`:** Sends up to 80 active payee names as a recognition hint (`1` by default).
-  Set to `0` when using a cloud transcription endpoint if you want to keep payee names local.
-- **`STT_TIMEOUT_SECONDS`:** Request timeout in seconds (`120` by default).
+- **`STT_LANGUAGE`:** Pins the spoken language (`en` also handles Hinglish in Latin script). Short
+  clips often misdetect when unset.
+- **`STT_PAYEE_CONTEXT`:** Sends up to 80 active payee names as a recognition hint (`1` by default);
+  set `0` with a cloud endpoint to keep payee names local.
+- **`STT_TIMEOUT_SECONDS`:** Request timeout (`120` by default).
 
 ### Fallback
 
@@ -290,8 +248,8 @@ by the fallback display a badge.
 
 ## What leaves the host
 
-Checked October 31, 2026. Choosing a local model for any role keeps that role's traffic on the host.
-The following table summarizes what leaves the host for each configured role or service.
+Choosing a local model for any role keeps that role's traffic on the host. The following table
+summarizes what leaves the host for each configured role or service.
 
 | Role or service | Data sent | When |
 |---|---|---|
@@ -303,26 +261,9 @@ The following table summarizes what leaves the host for each configured role or 
 | Backups and webhook | Encrypted restic archive; inbox items, when `ARNO_NOTIFY_WEBHOOK_URL` is set | Scheduled backup; on notification |
 | Never sent | Statement passwords, API keys, session tokens, full account or card numbers from statements | |
 
-Arno collects no analytics, and Phoenix traces (when enabled) stay on the host.
-
----
-
-## What providers keep
-
-Checked October 31, 2026. Provider policies change; verify current terms before sending real
-financial data to any provider. The following table summarizes documented training and retention
-defaults.
-
-| Provider | Trains on API data | Retention |
-|---|---|---|
-| [Anthropic API](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training) | No, by default | [Up to 30 days](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data); flagged content up to 2 years |
-| [OpenAI API](https://developers.openai.com/api/docs/guides/your-data) | No, by default | Abuse-monitoring logs up to 30 days, longer if legally required |
-| [Gemini paid](https://ai.google.dev/gemini-api/terms) | No | Limited abuse-monitoring logs |
-| [Gemini unpaid](https://ai.google.dev/gemini-api/terms) | **Yes, with human review.** Google's terms state not to send personal information | Do not use for any role |
-| Local models (Ollama or a server you run) | Nothing leaves the host | |
-
-**Warning:** Never use Gemini's unpaid tier for any role. It trains on submitted prompts with human
-review.
+Arno collects no analytics, and Phoenix traces (when enabled) stay on the host. Provider retention
+and training terms change, so verify them before sending real financial data to any provider, and
+never use Gemini's unpaid tier for any role (it trains on prompts with human review).
 
 ---
 
@@ -330,29 +271,23 @@ review.
 
 ### Backups
 
-The `api` service runs the backup. A daily scheduled task runs when the last success is missing or
-at least 22 hours old, so a sleeping laptop catches up automatically. It streams
-`pg_dump --no-owner --format=custom` into `restic backup --stdin` (tagged `arno`, stored as
+The `api` service runs the backup. The minute loop checks at 03:00 each day and runs a backup when
+the last success is missing or at least 22 hours old. It streams `pg_dump --no-owner
+--format=custom`, connecting as `app`, into `restic backup --stdin` (tagged `arno`, stored as
 `/fin_agent.dump`), then prunes with `restic forget --keep-daily 7 --keep-weekly 4 --prune`. Each
 run writes a `backup_runs` row.
 
 The dump filename (`fin_agent.dump`) predates the Arno rename and stays unchanged so older archives
-restore cleanly.
+restore cleanly. The `backup` database role is a retired leftover with no login and no grants.
 
-```dotenv
-BACKUP_PASSWORD=<long random hex; the `backup` database role>
-RESTIC_PASSWORD=<long random, stored off this machine>
-RESTIC_REPOSITORY=/backups/restic
-```
+**Important:** Store `RESTIC_PASSWORD` off this machine (for example, in a password manager). Losing
+it makes every off-site backup permanently unreadable.
 
-**Important:** Store `RESTIC_PASSWORD` off this machine (for example, in a password manager or
-printed in a safe). Losing it makes every off-site backup permanently unreadable.
-
-The default `/backups/restic` target writes to the local `backup-data` Docker volume, which `api`
-mounts and which is not off-site. Configure Google Drive through rclone or S3-compatible storage (such as Cloudflare R2,
-AWS S3, or Backblaze B2) using environment variables alone. Check attempts in
-`docker compose logs api` or **Settings > Backup status**. If no backup succeeds for 48 hours,
-Arno creates an inbox alert (and posts it to the webhook, when one is set).
+The default `/backups/restic` target writes to the local `backup-data` Docker volume, which is not
+off-site. Configure Google Drive through rclone or S3-compatible storage (such as Cloudflare R2, AWS
+S3, or Backblaze B2) using environment variables alone. Check attempts in `docker compose logs api`
+or **Settings > Backups**. If no backup succeeds for 48 hours, Arno creates an inbox alert (and
+posts it to the webhook, when one is set).
 
 #### Off-site storage on Google Drive
 
@@ -366,9 +301,6 @@ RCLONE_CONFIG_GDRIVE_CLIENT_ID=<client id>
 RCLONE_CONFIG_GDRIVE_CLIENT_SECRET=<client secret>
 RCLONE_CONFIG_GDRIVE_TOKEN='{"access_token":"...","token_type":"Bearer","refresh_token":"...","expiry":"..."}'
 ```
-
-Older installs may still point at `rclone:gdrive:fin-agent-backups`; keep the existing folder name
-or migrate snapshots with `restic copy`.
 
 Create your own Google OAuth **Desktop app** client rather than relying on rclone's shared client
 ID, which is heavily rate-limited:
@@ -395,31 +327,19 @@ from Google Drive manually and restore locally with `RESTIC_PASSWORD`.
 
 #### Off-site storage on Cloudflare R2 or S3
 
-Create an API token scoped to **Object Read & Write** on one bucket:
-
-```dotenv
-RESTIC_REPOSITORY=s3:https://<account-id>.r2.cloudflarestorage.com/<bucket>
-AWS_ACCESS_KEY_ID=<R2 API token access key id>
-AWS_SECRET_ACCESS_KEY=<R2 API token secret>
-AWS_DEFAULT_REGION=auto
-```
+Create an API token scoped to **Object Read & Write** on one bucket, then set
+`RESTIC_REPOSITORY=s3:https://<account-id>.r2.cloudflarestorage.com/<bucket>`,
+`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION=auto`.
 
 Other rclone backends work through `RCLONE_CONFIG_<NAME>_*` variables. SFTP is not supported
 because the `api` image includes no SSH client.
 
 #### Switch or test repositories
 
-The backup task initializes a new repository automatically with `restic init`. After changing
-`RESTIC_REPOSITORY` or credentials in `.env`, recreate `api`. The due check reads `backup_runs` in
-Postgres rather than inspecting the new repository, so the next backup runs within a day. To check
-the repository now, list its snapshots:
-
-```bash
-docker compose up -d api
-docker compose exec api restic snapshots
-```
-
-Use `restic copy --from-repo <old repository>` if you want to copy older snapshots across.
+The backup task initializes a new repository with `restic init`. After changing `RESTIC_REPOSITORY`
+or credentials, recreate `api` with `docker compose up -d api` and list snapshots with
+`docker compose exec api restic snapshots`. The next backup runs within a day. Use
+`restic copy --from-repo <old repository>` to carry older snapshots across.
 
 ### Restore drill on a fresh host
 
@@ -438,24 +358,17 @@ docker compose up -d
 ```
 
 `arno restore` creates `arno` if missing, refuses to overwrite a database that already has tables,
-checks that the snapshot holds `/fin_agent.dump` (or `/tmp/fin_agent.dump` in snapshots from the old sidecar), and pipes `restic dump` into
-`pg_restore --no-owner`. It then restores grants and checks that the required tables exist, a schema version is recorded,
-and every movement has legs. It exits nonzero on any mismatch.
+checks that the snapshot holds `/fin_agent.dump` (or `/tmp/fin_agent.dump` in older snapshots), and
+pipes `restic dump` into `pg_restore --no-owner`. It then restores grants and checks that the
+required tables exist, a schema version is recorded, and every movement has legs, exiting nonzero
+on any mismatch.
 
-The restore runs as `app` (using `CREATEDB`, `CREATEROLE`, and `pg_signal_backend`, never
-`SUPERUSER`), recreates the `agent_ro` and `backup` login roles, restores table grants from the
-dump, and reapplies backup grants. Older dumps created without table grants still restore the app,
-though `agent_ro` remains unprivileged for `run_query` until a backup from the current image
-replaces it.
-
-The command takes `--target` (a database URL; defaults to `DATABASE_URL`), `--repository`
-(defaults to `RESTIC_REPOSITORY`), `--snapshot` (an ID; defaults to `latest`), and `--force`. Pass
-`--force` only when intentionally replacing a populated database (it drops and recreates the target
-database):
-
-```bash
-arno restore --repository "$RESTIC_REPOSITORY" --snapshot <id>
-```
+The restore runs as `app` (never `SUPERUSER`), recreates `agent_ro` as a login role and `backup` as
+`NOLOGIN` so older dumps' grants apply, and restores table grants from the dump. A dump without
+table grants still restores, but `agent_ro` stays unprivileged for `run_query` until a newer backup
+replaces it. The command takes `--target` (defaults to `DATABASE_URL`), `--repository` (defaults to
+`RESTIC_REPOSITORY`), `--snapshot` (defaults to `latest`), and `--force`, which drops and recreates a
+populated target database.
 
 ### Pre-migration dump
 
@@ -466,8 +379,8 @@ Before applying pending migrations to a nonempty database, `api` writes a plaint
 docker compose cp api:/app/pre-migration/. ./pre-migration/
 ```
 
-Treat pre-migration dumps as sensitive plaintext (they include stored credentials
-and are not encrypted like restic archives). They are a rollback aid, not a backup replacement.
+Treat pre-migration dumps as sensitive plaintext: they hold your whole ledger, chat history, and
+attachments, and are not encrypted like restic archives. They are a rollback aid, not a backup replacement.
 
 ### Update Arno
 
@@ -482,16 +395,8 @@ docker compose up -d
 The API writes a pre-migration dump before applying pending migrations transactionally. If an update
 fails, restore the pre-migration dump or latest restic snapshot.
 
-- **Upgrading from a build with metering or Phoenix SDK settings:** Rename
-  `PHOENIX_COLLECTOR_ENDPOINT=http://phoenix:6006/v1/traces` to
-  `OTEL_EXPORTER_OTLP_ENDPOINT=http://phoenix:6006` in `.env`, and delete `PHOENIX_PROJECT_NAME` and
-  `PHOENIX_API_KEY` (use `OTEL_EXPORTER_OTLP_HEADERS` for a custom bearer token). Delete every
-  `*_BILLING_MODE`, `BATCH_*`, and `OPENCODE_SESSION_ID` line, and any ChatGPT-provider settings:
-  those settings and the ChatGPT-plan provider and Batch API categorizer no longer exist. Run
-  `docker compose up -d --build` so Compose builds the new isolated `sandbox` service and recreates
-  `api` onto the internal `sandbox-net` network.
-- **Pre-0.3.0 installs (Fin-Agent rename or superuser `app` role):** Follow
-  [legacy upgrades](legacy-upgrades.md) before applying routine updates.
+- **Pre-baseline installs:** Follow [legacy upgrades](legacy-upgrades.md) before applying routine
+  updates.
 
 ### PostgreSQL major upgrade
 
@@ -536,14 +441,13 @@ touch.
   form-action 'self'; frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer`, and `TrustedHostMiddleware`.
 - **Uploads:** 25 MB maximum size on statements, photos, and audio.
-- **Database roles:** `postgres` is a local-socket-only bootstrap superuser with `PASSWORD NULL`;
-  `app` owns Arno databases without `SUPERUSER` (`LOGIN CREATEDB CREATEROLE`, `pg_signal_backend`,
-  and `ADMIN OPTION` with `INHERIT FALSE, SET FALSE` on `agent_ro` and `backup`); `agent_ro` is
-  `SELECT`-only on ledger-side tables and views with no auth or secrets tables, no `TEMP`, and a
-  two-second statement timeout; `backup` has `SELECT` for `pg_dump` and `INSERT` on `backup_runs`
-  only.
+- **Database roles:** `postgres` (local socket only, no password), `app` (owner, not superuser),
+  `agent_ro` (read-only, 2-second timeout, no secrets, attachments, undo, or usage), and `backup`
+  (a leftover with no login and no grants). The daily dump connects as `app`; see
+  [data and engine](../specs/data-and-engine.md#database-roles).
 - **Logs and traces:** Standard Python/Uvicorn stdout stays on the host (10 MB × 3 files per
-  service). Phoenix traces (when enabled) include prompts, replies, and tool returns and stay loopback-only.
+  service). Phoenix traces (when enabled) include prompts, replies, and tool returns and stay
+  loopback-only.
 - **Not defended:** A cloud VPS provider inspecting a running host or a live host compromise.
   In-database encryption remains parked with VPS hosting as its trigger
   ([`parked.md`](../planning/parked.md#encryption-inside-the-database)).
@@ -552,52 +456,24 @@ touch.
 
 ## Observability
 
-Tracing is off by default: `OTEL_EXPORTER_OTLP_ENDPOINT` is empty, so Arno registers and
-instruments nothing. To turn it on, set the Phoenix secrets in `.env`, set
-`OTEL_EXPORTER_OTLP_ENDPOINT=http://phoenix:6006`, and start the `obs` profile:
-
-```bash
-docker compose --profile obs up -d
-```
-
-The profile runs stock Phoenix (Elastic License 2.0, outside the Arno image) on loopback at
-`http://127.0.0.1:6006` with authentication enabled and traces stored in SQLite on the
-`phoenix-data` volume. Compose sets the `arno` Phoenix project through `OTEL_RESOURCE_ATTRIBUTES`
-and sends `PHOENIX_ADMIN_SECRET` as the bearer token in `OTEL_EXPORTER_OTLP_HEADERS`, so trace
-export works on first start. Set `ARNO_PHOENIX_UI_URL` to surface the Phoenix link in **Settings**.
-Export is fail-open: Arno serves normally when Phoenix is down, and `OTEL_SDK_DISABLED=true`
-disables tracing completely.
-
-Phoenix prices calls from its own catalog, so its cost figures are indicative. The `llm_usage`
-table is the source of truth for cost, and ledger backups include it but exclude Phoenix's data.
-See [observability](observability.md) and [cost tracking](../specs/cost-tracking.md).
+Tracing is off by default and runs through the opt-in `obs` profile (stock Phoenix). Setup, secrets,
+and environment variables live in [observability](observability.md); the `llm_usage` table, not
+Phoenix, is the source of truth for cost ([cost tracking](../specs/cost-tracking.md)).
 
 ---
 
 ## Troubleshooting
 
-The following table lists common failure symptoms and first diagnostic checks.
-
 | Symptom | Check |
 |---|---|
-| `docker compose up` exits on `POSTGRES_PASSWORD` | `.env` is missing a required secret. |
 | `/api/health` reports the database unreachable | Run `docker compose ps` and `docker compose logs db`; `api` waits for `pg_isready`. |
 | Every request returns `401` | Set `ARNO_OWNER_EMAIL` or `ARNO_PASSPHRASE` in `.env` and recreate `api`. Through Tailscale, check that the login matches `ARNO_OWNER_EMAIL`. |
-| Backups stopped | Check **Settings > Backup status**, `docker compose logs api`, and `docker compose exec api restic snapshots`. |
+| Backups stopped | Check **Settings > Backups**, `docker compose logs api`, and `docker compose exec api restic snapshots`. |
 | `arno restore` refuses | The target database has tables. Use a fresh database, or pass `--force` to replace it. |
-| Web UI is blank | Check browser console CSP errors; the production build has no inline scripts. Rebuild with `docker compose build api`. |
-| Traces missing | Tracing is off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set and the `obs` profile runs. Check `docker compose ps`, `docker compose logs api`, `OTEL_SDK_DISABLED`, and `OTEL_EXPORTER_OTLP_HEADERS` / `PHOENIX_ADMIN_SECRET`. |
 | Chat stops with "Paused at the daily spend limit" | The shared $20 daily cap is reached. It resets at midnight India time. |
 
 ### Host CLI reference
 
 Administrative commands run on the host or inside the `api` container (`docker compose exec api
-arno <command>`), never over HTTP. The following table lists every `arno` subcommand.
-
-| Command | Purpose |
-|---|---|
-| `arno migrate` | Write a pre-migration dump (when nonempty), apply pending SQL migrations, and sync `agent_ro` and `backup` passwords |
-| `arno serve` | Start the FastAPI server and static web build |
-| `arno export` | Export the ledger as `json`, `csv` (zip), or `sql` (`pg_dump`) |
-| `arno restore` | Restore and verify a restic snapshot (`--target`, `--repository`, `--snapshot`, `--force`) |
-| `arno demo seed` | Seed the synthetic demo persona into a scratch database (`demo template` clones an eval template) |
+arno <command>`), never over HTTP: `migrate` (pre-migration dump, then pending migrations), `serve`,
+`export` (`json`, `csv`, or `sql`), `restore`, and `demo seed`. Run `arno --help` for options.

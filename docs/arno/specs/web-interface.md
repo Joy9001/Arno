@@ -132,14 +132,8 @@ encrypted file. See [Statement extraction](import.md#extraction).
 ## Frontend stack
 
 The web app is a static TypeScript bundle built by Vite and served directly by FastAPI (no Node
-server in production). The following table lists the key dependencies installed in
-[`web/package.json`](../../../web/package.json):
-
-| Area | Installed packages |
-|---|---|
-| Core runtime and build | `react` 19, `react-dom` 19, `typescript` 5.9, `vite` 8, `vite-plugin-pwa`, `workbox-precaching` |
-| Chat and streaming UI | `ai` 7 (pinned to match `VercelAIAdapter` `sdk_version=7`), `@ai-sdk/react`, `@assistant-ui/react`, `@assistant-ui/ai-sdk`, `@assistant-ui/generative-ui`, `@assistant-ui/react-streamdown`, `assistant-stream`, `streamdown`, `@streamdown/code` |
-| Components and styling | `radix-ui`, `tailwindcss` v4 (`@tailwindcss/vite`), `tw-animate-css`, `tw-shimmer`, `class-variance-authority`, `clsx`, `tailwind-merge` |
-| Visualization, icons, and motion | `@xyflow/react`, `recharts`, `lucide-react`, `motion`, `react-spinners` |
-| State and validation | `zustand`, `zod` |
-| Testing and linting | `vitest`, `@testing-library/react`, `@testing-library/dom`, `jsdom`, `eslint`, `typescript-eslint` |
+server in production). It uses React 19, assistant-ui for chat (with the `ai` SDK pinned to match
+the API's `VercelAIAdapter`), `radix-ui` with shadcn-style components, `recharts`, `motion`,
+`@xyflow/react`, and `lucide-react`. Tailwind 4 utilities appear only in `web/src/components/`, and
+PWA support comes from `vite-plugin-pwa`. [`web/package.json`](../../../web/package.json) lists the
+installed packages, and [`DESIGN.md`](../../../DESIGN.md) owns the styling rules.
