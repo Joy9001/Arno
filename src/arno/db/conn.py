@@ -20,7 +20,7 @@ import asyncpg
 
 from arno.config import Settings, get_settings
 
-Role = Literal["app", "agent_ro", "backup"]
+Role = Literal["app", "agent_ro"]
 POOL_MAX_SIZE = 20
 
 # An eval trial points every connection in its task at its own cloned database. A context
@@ -169,7 +169,7 @@ def role_dsn(base_dsn: str, role: Role, settings: Settings | None = None) -> str
     settings = settings or get_settings()
     info = conninfo_to_dict(base_dsn)
     info["user"] = role
-    password = settings.agent_ro_password if role == "agent_ro" else settings.backup_password
+    password = settings.agent_ro_password
     if password:
         info["password"] = password
     else:

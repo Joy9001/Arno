@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   contracts:
-    # Release images and the Phoenix cost patch are only proven after the images job has pushed
+    # Release images are only proven after the images job has pushed
     # them. These checks need Docker and a real service, so they never run on every push.
     runs-on: ubuntu-latest
     needs: images
@@ -32,7 +32,6 @@ jobs:
       UV_PYTHON: "3.14"
       DATABASE_URL: postgresql://app:app@127.0.0.1:5432/arno_test
       AGENT_RO_PASSWORD: agent_ro_test_password
-      BACKUP_PASSWORD: backup_test_password
       PGHOST: 127.0.0.1
       PGUSER: postgres
       PGPASSWORD: postgres

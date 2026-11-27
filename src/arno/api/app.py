@@ -35,7 +35,7 @@ from arno.api import (
 from arno.api.middleware import SecurityHeadersMiddleware
 from arno.api.problems import problem
 from arno.config import Settings, get_settings
-from arno.db.bootstrap import set_agent_ro_password, set_backup_password, warn_if_superuser
+from arno.db.bootstrap import set_agent_ro_password, warn_if_superuser
 from arno.db.conn import close_pool, connect, open_pool
 from arno.db.migrate import run_migrations
 from arno.db.pre_migration import dump_before_migrating
@@ -61,7 +61,6 @@ async def _bootstrap(settings: Settings) -> list[int]:
             if applied:
                 logger.info("applied migrations %s", applied)
         await set_agent_ro_password(conn, settings.agent_ro_password)
-        await set_backup_password(conn, settings.backup_password)
         await ensure_default_categories(conn)
         await ensure_system_accounts(conn)
         await ensure_default_question(conn)

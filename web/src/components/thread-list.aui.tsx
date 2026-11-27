@@ -337,7 +337,6 @@ type ThreadItemMeta = {
   message_count?: number;
   snippet?: string | null;
   running?: boolean;
-  flagged?: boolean;
 };
 
 export const ThreadListItem: FC = () => {

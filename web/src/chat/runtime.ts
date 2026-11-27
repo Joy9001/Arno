@@ -521,7 +521,6 @@ export function createThreadListAdapter(query: { current: string }): RemoteThrea
         message_count: thread.message_count,
         snippet: thread.snippet,
         running: thread.running,
-        flagged: thread.flagged,
       },
     };
   }

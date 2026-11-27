@@ -156,7 +156,7 @@ describe("reading a thread's history", () => {
       "fetch",
       vi.fn(async () =>
         json({
-          thread: { id: "thread/1", title: "Rent", flagged: false, snapshot_at: null },
+          thread: { id: "thread/1", title: "Rent", snapshot_at: null },
           messages: [],
           running: false,
           as_of: "2026-11-23",

@@ -6,7 +6,6 @@ import subprocess
 from decimal import Decimal
 from pathlib import Path
 
-import asyncpg
 import pytest
 from pydantic_ai.usage import RequestUsage
 
@@ -74,16 +73,6 @@ async def _restore(repo: str, target: str) -> dict[str, bool]:
         )
 
 
-def _backup_dsn() -> str | None:
-    password = os.environ.get("BACKUP_PASSWORD")
-    if not password:
-        return None
-    info = conninfo_to_dict(os.environ["DATABASE_URL"])
-    info["user"] = "backup"
-    info["password"] = password
-    return make_conninfo(**info)
-
-
 async def _restore_sql_dump(dump: bytes, target_dsn: str) -> None:
     psql = binary("PSQL", "psql")
     if psql is None:
@@ -112,24 +101,6 @@ async def _cost_state(dsn: str) -> dict[str, list[dict]]:
         return {
             table: await conn.fetch(f"SELECT * FROM {table} ORDER BY 1") for table in ("llm_usage",)
         }
-
-
-async def test_the_backup_role_reads_everything_and_only_inserts_its_own_runs(ledger):
-    dsn = _backup_dsn()
-    if dsn is None:
-        pytest.skip("BACKUP_PASSWORD is not set")
-
-    async with connect(dsn) as conn:
-        assert (await conn.fetchrow_required("SELECT current_user AS who"))["who"] == "backup"
-        assert (await conn.fetchrow_required("SELECT count(*) AS n FROM accounts"))["n"] >= 0
-        await conn.execute(
-            """
-            INSERT INTO backup_runs (started_at, finished_at, status, dump_bytes, duration_ms)
-            VALUES (now(), now(), 'success', 10, 5)
-            """
-        )
-        with pytest.raises(asyncpg.InsufficientPrivilegeError):
-            await conn.execute("INSERT INTO categories (name) VALUES ('Not allowed')")
 
 
 @pytest.mark.xdist_group("cluster")
@@ -304,21 +275,12 @@ async def test_a_restored_dump_keeps_the_agents_read_boundary(ledger, tmp_path: 
                 "SELECT has_table_privilege('agent_ro', 'movements', 'INSERT')"
             )
 
-            # The dumper reads everything for `pg_dump` and writes only its own status row.
-            assert await restored.fetchval(
-                "SELECT has_table_privilege('backup', 'accounts', 'SELECT')"
-            )
-            assert await restored.fetchval(
-                "SELECT has_table_privilege('backup', 'backup_runs', 'INSERT')"
+            # The retired backup role comes back without a login or any access (migration 0002).
+            assert not await restored.fetchval(
+                "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'backup'"
             )
             assert not await restored.fetchval(
-                "SELECT has_table_privilege('backup', 'backup_runs', 'UPDATE')"
-            )
-
-            # 0006's default privileges come back too, so a later table needs no new grant.
-            await restored.execute("CREATE TABLE restore_later (id int)")
-            assert await restored.fetchval(
-                "SELECT has_table_privilege('backup', 'restore_later', 'SELECT')"
+                "SELECT has_table_privilege('backup', 'accounts', 'SELECT')"
             )
 
 
@@ -337,7 +299,4 @@ async def test_an_older_dump_without_grants_still_restores(ledger, tmp_path: Pat
             assert await restored.fetchval("SELECT count(*) FROM movements") == 1
             assert not await restored.fetchval(
                 "SELECT has_table_privilege('agent_ro', 'accounts', 'SELECT')"
-            )
-            assert await restored.fetchval(
-                "SELECT has_table_privilege('backup', 'accounts', 'SELECT')"
             )

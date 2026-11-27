@@ -9,7 +9,8 @@ Speech is not an `Agent` run, so it checks the shared daily cap before the reque
 usage the endpoint reported (zero tokens and no cost when it reported none) after it.
 """
 
-# TODO(L7): measure cloud-versus-local Hinglish WER and payee-name prompt effects on real audio.
+# TODO(completion-checklist): measure cloud-versus-local Hinglish WER and payee-name prompt
+# effects on real audio.
 # Loopback tests prove the request shape; synthetic local recordings do not establish either.
 # See plan.md section 6.
 

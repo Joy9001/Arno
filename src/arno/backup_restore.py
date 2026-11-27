@@ -54,26 +54,14 @@ REQUIRED_TABLES = {
 # into a fresh cluster must recreate them before anything names them. The list and settings mirror
 # the baseline migration without the superuser-only `NO*` flags (PostgreSQL 18 rejects even
 # `NOSUPERUSER`/`NOREPLICATION`/`NOBYPASSRLS` from a non-superuser role); `ensure_roles` verifies
-# those three attributes are false instead. Their passwords are set again from the environment at
-# boot.
+# those three attributes are false instead. `agent_ro`'s password is set again from the environment
+# at boot. `backup` no longer logs in (migration 0002); it exists only so a dump made before 0002,
+# which still grants to it, restores cleanly, and the next boot's migration revokes those grants.
 ROLE_STATEMENTS = (
     "ALTER ROLE agent_ro NOCREATEDB NOCREATEROLE",
     "ALTER ROLE agent_ro SET default_transaction_read_only = on",
     "ALTER ROLE agent_ro SET statement_timeout = '2s'",
-    "ALTER ROLE backup NOCREATEDB NOCREATEROLE",
-)
-
-# `agent_ro`'s SELECT list is the security boundary and is not guessed here: it comes back from
-# the dump's own grants. The dumper's broad read access is safe to re-grant in full, which also
-# repairs a dump made by an older image whose `pg_dump --no-privileges` carried no ACLs at all
-# (`agent_ro` on such a dump stays SELECT-less until a current backup replaces it).
-BACKUP_GRANTS = (
-    "GRANT USAGE ON SCHEMA public TO backup",
-    "GRANT SELECT ON ALL TABLES IN SCHEMA public TO backup",
-    "GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO backup",
-    "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO backup",
-    "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO backup",
-    "GRANT INSERT ON backup_runs TO backup",
+    "ALTER ROLE backup NOLOGIN NOCREATEDB NOCREATEROLE",
 )
 
 
@@ -155,12 +143,12 @@ async def prepare_database(target_dsn: str, *, force: bool = False) -> str:
 
 
 async def ensure_roles(target_dsn: str) -> None:
-    """Recreate the two login roles and their cluster settings after a fresh-cluster restore."""
+    """Recreate `agent_ro` and the retired `backup` role after a fresh-cluster restore."""
     async with connect(target_dsn) as conn:
-        for role in ("agent_ro", "backup"):
+        for role, login in (("agent_ro", "LOGIN"), ("backup", "NOLOGIN")):
             exists = await conn.fetchval("SELECT 1 FROM pg_roles WHERE rolname = $1", role)
             if exists is None:
-                await conn.execute(f"CREATE ROLE {quote_ident(role)} LOGIN")
+                await conn.execute(f"CREATE ROLE {quote_ident(role)} {login}")
         for statement in ROLE_STATEMENTS:
             await conn.execute(statement)
         elevated = await conn.fetchval(
@@ -178,15 +166,8 @@ async def ensure_roles(target_dsn: str) -> None:
         database = (await conn.fetchrow_required("SELECT current_database() AS name"))["name"]
         if not isinstance(database, str):
             raise RestoreError("The target database's name could not be read.")
-        await conn.execute(f"GRANT CONNECT ON DATABASE {quote_ident(database)} TO agent_ro, backup")
+        await conn.execute(f"GRANT CONNECT ON DATABASE {quote_ident(database)} TO agent_ro")
         await conn.execute(f"REVOKE TEMP ON DATABASE {quote_ident(database)} FROM PUBLIC")
-
-
-async def grant_backup_reader(target_dsn: str) -> None:
-    """Give the backup role its read access again after the table privileges were restored."""
-    async with connect(target_dsn) as conn:
-        for statement in BACKUP_GRANTS:
-            await conn.execute(statement)
 
 
 def pg_env(dsn: str) -> dict[str, str]:
@@ -287,10 +268,6 @@ async def restore_from_restic(
         raise RestoreError(
             "restore failed: " + (dump_error + loaded.stderr.decode("utf-8", "replace"))[-2000:]
         )
-    try:
-        await grant_backup_reader(target_dsn)
-    except PostgresError as exc:
-        raise RestoreError(f"Could not restore the backup role's grants: {exc}") from exc
     async with connect(target_dsn) as conn:
         checks = await verify_database(conn)
     if not all(checks.values()):

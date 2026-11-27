@@ -62,7 +62,6 @@ TURN = _sse(
         "input": {"action": "remember"},
     },
     {"type": "tool-approval-request", "approvalId": "call_2", "toolCallId": "call_2"},
-    {"type": "data-number-flags", "data": {"amounts": ["₹50"]}},
     {"type": "finish"},
 )
 
@@ -150,7 +149,6 @@ def test_a_stream_becomes_tool_calls_cards_confirm_cards_and_flags():
     assert turn["text"] == "Chai was ₹50."
     assert turn["tool_calls"][0]["result"] == {"status": "ok"}
     assert turn["undo_ids"] == ["und_1"]
-    assert turn["number_flags"] == ["₹50"]
     assert turn["approvals"] == [
         {
             "tool_call_id": "call_2",

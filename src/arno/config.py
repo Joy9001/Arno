@@ -69,7 +69,6 @@ class Settings:
     auto_migrate: bool
     jobs_enabled: bool
     agent_ro_password: str | None
-    backup_password: str | None
     pre_migration_dir: Path
     notify_webhook_url: str | None = None
     sandbox_url: str = "http://sandbox:8001"
@@ -108,7 +107,6 @@ class Settings:
             auto_migrate=_flag("ARNO_AUTO_MIGRATE", True),
             jobs_enabled=_flag("ARNO_JOBS_ENABLED", True),
             agent_ro_password=os.environ.get("AGENT_RO_PASSWORD") or None,
-            backup_password=os.environ.get("BACKUP_PASSWORD") or None,
             pre_migration_dir=Path(
                 os.environ.get(
                     "ARNO_PRE_MIGRATION_DIR",

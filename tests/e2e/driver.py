@@ -355,7 +355,6 @@ def turn_summary(thread_id: str, events: list[dict[str, Any]]) -> dict[str, Any]
     data: list[dict[str, Any]] = []
     approvals: list[dict[str, Any]] = []
     errors: list[str] = []
-    number_flags: list[str] = []
     for event in events:
         kind = event.get("type")
         if kind == "text-delta":
@@ -377,8 +376,6 @@ def turn_summary(thread_id: str, events: list[dict[str, Any]]) -> dict[str, Any]
             approvals.append(
                 {"tool_call_id": event["toolCallId"], "approval_id": event.get("approvalId")}
             )
-        elif kind == "data-number-flags":
-            number_flags = list((event.get("data") or {}).get("amounts") or [])
         elif kind == "error":
             errors.append(str(event.get("errorText") or event.get("error")))
         elif isinstance(kind, str) and kind.startswith("data-"):
@@ -395,7 +392,6 @@ def turn_summary(thread_id: str, events: list[dict[str, Any]]) -> dict[str, Any]
         "approvals": approvals,
         "undo_ids": [str(p["data"]["undo_id"]) for p in data if _has(p, "undo_id")],
         "import_ids": [str(p["data"]["import_id"]) for p in data if _has(p, "import_id")],
-        "number_flags": number_flags,
         "errors": errors,
     }
 
@@ -426,8 +422,6 @@ def render_turn(turn: dict[str, Any]) -> str:
         for approval in turn["approvals"]:
             lines.append(f"  - {approval['tool_name']} {approval['tool_call_id']}")
             lines.append(f"      {_short(approval.get('input'))}")
-    if turn["number_flags"]:
-        lines += ["", f"number check, could not trace: {', '.join(turn['number_flags'])}"]
     if turn["errors"]:
         lines += ["", "errors:", *(f"  - {error}" for error in turn["errors"])]
     steps = [f"undo: driver undo {undo_id}" for undo_id in turn["undo_ids"]]
@@ -465,7 +459,7 @@ def _require_free_port(port: int) -> None:
 def prepare_database(*, empty: bool, seed: bool) -> str:
     """Migrations, role passwords, and (optionally) the demo persona. Returns the database name."""
     from arno.config import get_settings
-    from arno.db.bootstrap import set_agent_ro_password, set_backup_password
+    from arno.db.bootstrap import set_agent_ro_password
     from arno.db.conn import connect
     from arno.db.migrate import run_migrations
     from arno.demo.persona import seed_demo
@@ -482,7 +476,6 @@ def prepare_database(*, empty: bool, seed: bool) -> str:
                 await conn.execute("CREATE SCHEMA public")
             await run_migrations(conn)
             await set_agent_ro_password(conn, settings.agent_ro_password)
-            await set_backup_password(conn, settings.backup_password)
             if seed:
                 await seed_demo(conn, reset=True, statement_coverage=True)
 

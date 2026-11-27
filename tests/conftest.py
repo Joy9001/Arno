@@ -106,7 +106,7 @@ from pydantic_ai import models  # noqa: E402
 from arno import config as arno_config  # noqa: E402
 from arno.api.app import create_app  # noqa: E402
 from arno.config import Settings, get_settings  # noqa: E402
-from arno.db.bootstrap import set_agent_ro_password, set_backup_password  # noqa: E402
+from arno.db.bootstrap import set_agent_ro_password  # noqa: E402
 from arno.db.conn import (  # noqa: E402
     Connection,
     connect,
@@ -264,7 +264,6 @@ async def _ensure_template(kind: str) -> str:
                 if kind == "clean":
                     await run_migrations(conn)
                     await set_agent_ro_password(conn, os.environ.get("AGENT_RO_PASSWORD"))
-                    await set_backup_password(conn, os.environ.get("BACKUP_PASSWORD"))
                 elif kind == "demo":
                     await seed_demo(conn, today=date(2026, 11, 1))
                 else:
@@ -451,11 +450,10 @@ async def clean_database(migrated: list[int], request: pytest.FixtureRequest) ->
 @pytest.fixture
 def settings() -> Settings:
     # App startup must not ALTER ROLE: the roles are cluster-wide and `migrated` already set
-    # both passwords. Role connections read them from the global settings.
+    # its password. Role connections read them from the global settings.
     return replace(
         get_settings(refresh=True),
         agent_ro_password=None,
-        backup_password=None,
         owner_email=OWNER_EMAIL,
         passphrase=PASSPHRASE,
         cookie_secure=False,

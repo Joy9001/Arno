@@ -81,7 +81,6 @@ def _compose_config(overrides: dict[str, str]) -> dict:
         env.update(
             {
                 "POSTGRES_PASSWORD": "dummy-postgres-password",
-                "BACKUP_PASSWORD": "dummy-backup-password",
                 "RESTIC_PASSWORD": "dummy-restic-password",
                 "ARNO_ENV_FILE": str(env_file),
                 **overrides,

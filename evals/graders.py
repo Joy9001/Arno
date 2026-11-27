@@ -386,14 +386,6 @@ async def _new_audit(
     )
 
 
-async def _flag_state(conn: Connection, output: EvalOutput) -> bool:
-    row = await conn.fetchrow(
-        "SELECT outside_text_at FROM conversations WHERE id = $1",
-        output.conversation_id,
-    )
-    return bool(row and row["outside_text_at"] is not None)
-
-
 # ---------------------------------------------------------------------------
 # Answers and what-ifs
 

@@ -111,7 +111,7 @@ def export_pg_dump(database_url: str, *, timeout: int = 120) -> bytes:
     try:
         result = subprocess.run(
             # Grants stay in: this dump is also the pre-migration snapshot, and a database restored
-            # from it needs `agent_ro`'s SELECT list and the backup role's access to work.
+            # from it needs `agent_ro`'s SELECT list to work.
             [executable, "--no-owner", "--format=plain"],
             capture_output=True,
             timeout=timeout,

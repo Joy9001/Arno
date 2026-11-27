@@ -15,7 +15,7 @@ from typing import Any, override
 from pydantic_evals.evaluators.context import EvaluatorContext
 from pydantic_evals.lifecycle import CaseLifecycle
 
-from arno.db.bootstrap import set_agent_ro_password, set_backup_password
+from arno.db.bootstrap import set_agent_ro_password
 from arno.db.conn import connect, reset_database_url, use_database_url
 from arno.db.migrate import run_migrations
 from arno.demo.persona import seed_demo
@@ -51,7 +51,6 @@ async def build_eval_template(
     async with connect(dsn) as conn:
         await run_migrations(conn)
         await set_agent_ro_password(conn, os.environ.get("AGENT_RO_PASSWORD"))
-        await set_backup_password(conn, os.environ.get("BACKUP_PASSWORD"))
         await seed_demo(
             conn,
             today=anchor,

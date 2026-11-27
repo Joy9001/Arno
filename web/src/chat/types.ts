@@ -33,7 +33,6 @@ export type ThreadSummary = {
   message_count: number;
   snippet: string | null;
   running: boolean;
-  flagged: boolean;
 };
 
 export type ThreadList = {
@@ -45,7 +44,6 @@ export type ThreadBody = {
   thread: {
     id: string;
     title: string;
-    flagged: boolean;
     snapshot_at: string | null;
   };
   messages: ChatMessage[];

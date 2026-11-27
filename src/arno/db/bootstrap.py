@@ -28,10 +28,6 @@ async def set_agent_ro_password(conn: Connection, password: str | None) -> None:
     await _set_role_password(conn, "agent_ro", password)
 
 
-async def set_backup_password(conn: Connection, password: str | None) -> None:
-    await _set_role_password(conn, "backup", password)
-
-
 async def warn_if_superuser(conn: Connection) -> bool:
     """Log one warning at boot if the connected role is still a Postgres superuser."""
     row = await conn.fetchrow_required(

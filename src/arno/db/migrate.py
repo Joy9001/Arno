@@ -127,7 +127,7 @@ async def run_migrations(
                 continue
             async with conn.transaction():
                 await conn.execute(migration.sql)
-                # Trust boundary: the model's and the backup sidecar's roles stay unprivileged.
+                # Trust boundary: the model's role, and the retired backup role, stay unprivileged.
                 elevated = await conn.fetchval(
                     """
                     SELECT array_agg(rolname ORDER BY rolname)

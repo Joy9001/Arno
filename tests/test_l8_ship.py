@@ -166,16 +166,12 @@ async def test_restore_drill_brings_back_every_area(demo_ledger, tmp_path: Path,
                 "n"
             ] > 0
             assert (await restored.fetchrow_required("SELECT count(*) AS n FROM goals"))["n"] > 0
-            # The dump carries the migrations' table grants, so a restored instance can answer and
-            # back up again.
+            # The dump carries the migrations' table grants, so a restored instance can answer.
             assert await restored.fetchval(
                 "SELECT has_table_privilege('agent_ro', 'v_accounts', 'SELECT')"
             )
             assert not await restored.fetchval(
                 "SELECT has_table_privilege('agent_ro', 'accounts', 'SELECT')"
-            )
-            assert await restored.fetchval(
-                "SELECT has_table_privilege('backup', 'accounts', 'SELECT')"
             )
     finally:
         await drop_database(os.environ["DATABASE_URL"], scratch_name("arno_l8_restore"))

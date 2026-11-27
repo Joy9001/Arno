@@ -299,10 +299,6 @@ async def test_a_voice_transcript_takes_the_chat_path_without_flagging_the_threa
         )
     assert response.status_code == 200, response.text
 
-    thread = await demo_ledger.fetchrow(
-        "SELECT outside_text_at FROM conversations WHERE id = 'cnv_voice_chat'"
-    )
-    assert thread["outside_text_at"] is None
     capture = await demo_ledger.fetchrow(
         "SELECT kind, ref FROM captures WHERE ref = $1", attachment_id
     )

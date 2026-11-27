@@ -96,10 +96,9 @@ async def _save(
 
 
 async def _set_state(conn: Connection, import_id: str, state: str, **fields: Any) -> None:
-    stamp = "started_at" if state == "running" else "finished_at"
     await conn.execute(
         "UPDATE imports SET categorize = coalesce(categorize, '{}') || $1 WHERE id = $2",
-        {"state": state, stamp: datetime.now(UTC).isoformat(), **fields},
+        {"state": state, "finished_at": datetime.now(UTC).isoformat(), **fields},
         import_id,
     )
 

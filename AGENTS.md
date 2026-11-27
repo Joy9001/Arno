@@ -76,12 +76,12 @@ necessary, not sufficient. When you delegate, read the diffstat yourself.
 
 ## Database
 
-- A schema change is a new numbered file in `src/arno/db/migrations/` after `0001_baseline.sql`,
-  in plain SQL as one transaction. Checksums are recorded, so never edit an applied migration.
+- A schema change is the next numbered file in `src/arno/db/migrations/`, in plain SQL as one
+  transaction. Checksums are recorded, so never edit an applied migration.
 - Roles: `postgres` (bootstrap superuser, no password); `app` (owner, `CREATEDB CREATEROLE`,
   `pg_signal_backend`, not superuser); `agent_ro` (`run_query`: read-only, 2 s timeout, SELECT on
-  the `v_*` views and the ledger tables granted in the baseline); and `backup` (defined, but the
-  daily dump connects as `app`).
+  the `v_*` views and the ledger tables granted in the baseline); and `backup` (left by the
+  baseline with no login and no grants since `0002`; the daily dump connects as `app`).
 - A table the agent should read needs a grant in a migration. Secrets, attachments,
   notifications, and usage stay out of `agent_ro`.
 
@@ -99,7 +99,7 @@ uv run arno demo seed                   # deterministic synthetic persona
 ```
 
 Tests need a scratch database whose name ends in `_test` (`conftest.py` refuses anything else),
-plus `DATABASE_URL`, `AGENT_RO_PASSWORD`, and `BACKUP_PASSWORD`. The suite blocks non-loopback
+plus `DATABASE_URL` and `AGENT_RO_PASSWORD`. The suite blocks non-loopback
 sockets and DNS and points every model role at a closed port. Pytest runs `-n 4`, with one
 database per worker.
 

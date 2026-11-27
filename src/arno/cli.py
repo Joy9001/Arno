@@ -19,7 +19,7 @@ import typer
 import uvicorn
 
 from arno.config import ConfigurationError, Settings, get_settings
-from arno.db.bootstrap import set_agent_ro_password, set_backup_password
+from arno.db.bootstrap import set_agent_ro_password
 from arno.db.conn import connect
 from arno.db.migrate import run_migrations
 from arno.db.pre_migration import dump_before_migrating
@@ -74,7 +74,6 @@ async def _migrate(settings: Settings) -> list[int]:
         await dump_before_migrating(conn, settings)
         applied = await run_migrations(conn)
         await set_agent_ro_password(conn, settings.agent_ro_password)
-        await set_backup_password(conn, settings.backup_password)
     return applied
 
 
@@ -205,7 +204,6 @@ async def _demo_seed(
     async with connect(settings.database_url) as conn:
         await run_migrations(conn)
         await set_agent_ro_password(conn, settings.agent_ro_password)
-        await set_backup_password(conn, settings.backup_password)
         return await seed_demo(
             conn,
             today=anchor,

@@ -1,6 +1,6 @@
 /* The service worker precaches the app and receives shared images. */
 
-// TODO(L7): the share target is built and the worker handler is tested only by the build. Verify
+// TODO(completion-checklist): the share target is built and the worker handler is tested only by the build. Verify
 // a real GPay, PhonePe, or Paytm share into the installed PWA on Android.
 
 import { cleanupOutdatedCaches, precacheAndRoute } from "workbox-precaching";

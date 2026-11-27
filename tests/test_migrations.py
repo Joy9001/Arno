@@ -8,7 +8,7 @@ from pathlib import Path
 import asyncpg
 import pytest
 
-from arno.db.bootstrap import set_agent_ro_password, set_backup_password
+from arno.db.bootstrap import set_agent_ro_password
 from arno.db.conn import Connection, connect, conninfo_to_dict, make_conninfo
 from arno.db.migrate import (
     MigrationError,
@@ -108,7 +108,6 @@ async def scratch() -> AsyncGenerator[str]:
         async with cluster_lock(), connect(dsn) as conn:
             await run_migrations(conn)
             await set_agent_ro_password(conn, os.environ["AGENT_RO_PASSWORD"])
-            await set_backup_password(conn, os.environ["BACKUP_PASSWORD"])
         yield dsn
 
 
@@ -130,17 +129,20 @@ async def _two_accounts(db: Connection) -> None:
 
 
 @pytest.mark.xdist_group("cluster")
-async def test_fresh_database_applies_the_baseline_once():
+async def test_fresh_database_applies_every_migration_once():
+    migrations = discover()
     async with fresh_database("arno_baseline") as dsn, cluster_lock(), connect(dsn) as conn:
-        assert await run_migrations(conn) == [1]
+        assert await run_migrations(conn) == [m.version for m in migrations]
         assert await run_migrations(conn) == []
-        assert [(r["version"], r["name"]) for r in await applied(conn)] == [(1, "baseline")]
+        assert [(r["version"], r["name"]) for r in await applied(conn)] == [
+            (m.version, m.name) for m in migrations
+        ]
         assert await pending(conn) == []
 
 
-async def test_the_migrated_database_is_at_the_baseline(db):
-    assert [m.version for m in discover()] == [1]
-    assert await current_version(db) == 1
+async def test_the_migrated_database_is_current(db):
+    assert discover()[0].name == "baseline"
+    assert await current_version(db) == discover()[-1].version
     assert await run_migrations(db) == []
 
 
@@ -246,16 +248,9 @@ async def test_agent_ro_is_read_only_with_a_two_second_timeout(scratch):
             await conn.execute("SELECT pg_sleep(3)")
 
 
-async def test_backup_reads_everything_and_writes_only_backup_runs(scratch):
-    async with connect(_role_dsn(scratch, "backup", "BACKUP_PASSWORD")) as conn:
-        for relation in ("undo_log", "accounts", "attachments", "schema_version", "v_accounts"):
-            await conn.fetch(f"SELECT * FROM {relation} LIMIT 1")
-        await conn.execute("INSERT INTO backup_runs (started_at, status) VALUES (now(), 'success')")
-        for sql in ("UPDATE backup_runs SET status = 'failed'", "DELETE FROM backup_runs"):
-            with pytest.raises(asyncpg.InsufficientPrivilegeError):
-                await conn.execute(sql)
-        with pytest.raises(asyncpg.InsufficientPrivilegeError):
-            await conn.execute("INSERT INTO settings (id) VALUES (2)")
+async def test_the_retired_backup_role_has_no_login_and_no_access(db):
+    assert await db.fetchval("SELECT rolcanlogin FROM pg_roles WHERE rolname = 'backup'") is False
+    assert await db.fetchval("SELECT has_table_privilege('backup', 'accounts', 'SELECT')") is False
 
 
 # Ids and the ledger shape ---------------------------------------------------------------------

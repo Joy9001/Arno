@@ -515,7 +515,7 @@ async def list_threads(
     if q:
         rows = await conn.fetch(
             """
-            SELECT c.id, c.title, c.updated_at, c.outside_text_at, c.run_started_at,
+            SELECT c.id, c.title, c.updated_at, c.run_started_at,
                    max(m.created_at) AS last_message_at,
                    count(m.id) AS message_count,
                    max(ts_headline('simple', coalesce(m.body_text, ''),
@@ -533,7 +533,7 @@ async def list_threads(
     else:
         rows = await conn.fetch(
             """
-            SELECT c.id, c.title, c.updated_at, c.outside_text_at, c.run_started_at,
+            SELECT c.id, c.title, c.updated_at, c.run_started_at,
                    max(m.created_at) AS last_message_at,
                    count(m.id) AS message_count,
                    NULL::text AS snippet
@@ -554,7 +554,6 @@ async def list_threads(
                 "message_count": int(row["message_count"] or 0),
                 "snippet": row["snippet"],
                 "running": row["run_started_at"] is not None,
-                "flagged": row["outside_text_at"] is not None,
             }
             for row in rows
         ],
@@ -598,7 +597,6 @@ async def get_thread_messages(request: Request, conn: Database, thread_id: str) 
         "thread": {
             "id": thread["id"],
             "title": thread["title"] or "New chat",
-            "flagged": thread["outside_text_at"] is not None,
             "snapshot_at": thread["snapshot_at"].isoformat() if thread["snapshot_at"] else None,
         },
         "messages": messages,

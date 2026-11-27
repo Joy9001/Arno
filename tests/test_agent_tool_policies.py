@@ -100,10 +100,10 @@ async def _seed_memories(conn: Any) -> None:
     )
 
 
-async def _flagged_thread(thread_id: str) -> None:
+async def _thread_with_memories(thread_id: str) -> None:
     async with connect() as conn:
         await conn.execute(
-            "INSERT INTO conversations (id, title, outside_text_at) VALUES ($1, 'flagged', now())",
+            "INSERT INTO conversations (id, title) VALUES ($1, 'Thread')",
             thread_id,
         )
         await _seed_memories(conn)
@@ -154,7 +154,7 @@ def _approval_part(*, settled: bool) -> dict[str, Any]:
 
 
 async def _first_turn(session_client, thread_id: str, client_id: str) -> dict[str, Any]:
-    await _flagged_thread(thread_id)
+    await _thread_with_memories(thread_id)
     body = {
         "id": thread_id,
         "trigger": "submit-message",
@@ -590,7 +590,7 @@ async def test_a_declined_approval_reaches_the_model_as_a_stop(session_client, d
     thread_id = "thread-denied-3"
     async with connect() as conn:
         await conn.execute(
-            "INSERT INTO conversations (id, title, outside_text_at) VALUES ($1, 'flagged', now())",
+            "INSERT INTO conversations (id, title) VALUES ($1, 'Thread')",
             thread_id,
         )
         await _seed_memories(conn)
@@ -731,7 +731,6 @@ def _run_ctx(conn: Any) -> Any:
     return SimpleNamespace(
         deps=SimpleNamespace(
             conversation_id="cnv_chart",
-            flagged=False,
         )
     )
 
@@ -780,10 +779,9 @@ def _card_approval_part(
     }
 
 
-async def _flagged_thread_conn(conn: Any, thread_id: str) -> None:
+async def _thread_with_memories_conn(conn: Any, thread_id: str) -> None:
     await conn.execute(
-        "INSERT INTO conversations (id, title, outside_text_at) VALUES ($1, 'flagged', now())"
-        " ON CONFLICT (id) DO NOTHING",
+        "INSERT INTO conversations (id, title) VALUES ($1, 'Thread') ON CONFLICT (id) DO NOTHING",
         thread_id,
     )
     await _seed_memories(conn)
@@ -813,7 +811,7 @@ async def test_a_partial_answer_to_two_cards_applies_nothing_and_keeps_both(sess
     the only submission the model can resume, so a partial one is refused before anything runs."""
     thread_id = "thread_two_cards_partial"
     async with connect() as conn:
-        await _flagged_thread_conn(conn, thread_id)
+        await _thread_with_memories_conn(conn, thread_id)
     first = {"id": thread_id, "trigger": "submit-message", "messages": [_user("c-1", "set up")]}
     with session_client.app.state.agent.override(model=_two_cards()):
         assert session_client.post("/api/chat", json=first).status_code == 200
@@ -854,7 +852,7 @@ async def test_a_partial_answer_to_two_cards_applies_nothing_and_keeps_both(sess
 async def test_answering_both_cards_applies_each_once(session_client):
     thread_id = "thread_two_cards_both"
     async with connect() as conn:
-        await _flagged_thread_conn(conn, thread_id)
+        await _thread_with_memories_conn(conn, thread_id)
     first = {"id": thread_id, "trigger": "submit-message", "messages": [_user("c-2", "set up")]}
     with session_client.app.state.agent.override(model=_two_cards()):
         assert session_client.post("/api/chat", json=first).status_code == 200
@@ -891,7 +889,7 @@ async def test_answering_both_cards_applies_each_once(session_client):
 async def test_a_stale_card_id_is_refused_with_words(session_client):
     thread_id = "thread_two_cards_stale"
     async with connect() as conn:
-        await _flagged_thread_conn(conn, thread_id)
+        await _thread_with_memories_conn(conn, thread_id)
     first = {"id": thread_id, "trigger": "submit-message", "messages": [_user("c-3", "set up")]}
     with session_client.app.state.agent.override(model=_two_cards()):
         assert session_client.post("/api/chat", json=first).status_code == 200

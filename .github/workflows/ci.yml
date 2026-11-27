@@ -18,7 +18,6 @@ jobs:
       # A scratch database. conftest refuses any name that doesn't end in _test.
       DATABASE_URL: postgresql://app:app@127.0.0.1:5432/arno_test
       AGENT_RO_PASSWORD: agent_ro_test_password
-      BACKUP_PASSWORD: backup_test_password
       # The runner may also have an older client; pin the one matching the server.
       PG_DUMP: /usr/lib/postgresql/18/bin/pg_dump
       PSQL: /usr/lib/postgresql/18/bin/psql
