@@ -46,14 +46,14 @@ def test_runtime_info_lists_every_unconfigured_role_explicitly(monkeypatch):
 
 def test_runtime_info_unsafe_model_label_is_omitted(monkeypatch):
     _clear_roles(monkeypatch)
-    monkeypatch.setenv("VISION_BASE_URL", "https://vision.example.com/v1")
-    monkeypatch.setenv("VISION_MODEL", "model with a secret-looking value")
+    monkeypatch.setenv("STT_BASE_URL", "https://stt.example.com/v1")
+    monkeypatch.setenv("STT_MODEL", "model with a secret-looking value")
 
-    vision = next(role for role in payload()["roles"] if role["role"] == "VISION")
+    stt = next(role for role in payload()["roles"] if role["role"] == "STT")
 
-    assert vision["configured"] is True
-    assert vision["host"] == "vision.example.com"
-    assert vision["model"] is None
+    assert stt["configured"] is True
+    assert stt["host"] == "stt.example.com"
+    assert stt["model"] is None
 
 
 def test_phoenix_ui_url_is_only_the_explicit_operator_url(monkeypatch):

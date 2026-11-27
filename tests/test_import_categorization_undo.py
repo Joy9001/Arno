@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from arno.importers.categorize import run_categorize
+from arno.importers.categorize import Answer, apply_categorize_answers, prepare_categorize
 from arno.importers.commit import commit_import, undo_import
 from arno.importers.periods import ledger_opening as opening_balance
 from arno.ledger import movements as movements_mod
@@ -15,7 +15,6 @@ from arno.ledger.accounts import create_account
 from arno.ledger.categories import upsert_rule
 from arno.ledger.common import ledger_balance
 from arno.ledger.errors import ConflictLedgerError
-from tests.fixtures.categorizer_model import answering
 from tests.fixtures.import_review import review_statement
 from tests.invariants import check_ledger
 
@@ -76,8 +75,15 @@ def _row(
 
 
 async def _categorize(conn, import_id: str) -> dict[str, Any]:
-    """Run the rules engine and a scripted categorizer, with no real model call."""
-    return await run_categorize(conn, import_id, model=answering(SHOPPING))
+    """Run the rules engine and save scripted answers without a real model call."""
+    prep = await prepare_categorize(conn, import_id)
+    if not prep["pending_payees"]:
+        return prep
+    answers = [
+        Answer(key=item["key"], category=SHOPPING, confidence="high")
+        for item in prep["pending_payees"]
+    ]
+    return await apply_categorize_answers(conn, import_id, answers)
 
 
 async def _state(conn) -> dict[str, Any]:

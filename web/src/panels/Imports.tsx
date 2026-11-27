@@ -11,7 +11,7 @@ import {
 import { askAgent, attachAgent } from "../ask";
 import { api, errorMessage } from "../api";
 import { STATEMENT_ACCEPT } from "../chat/statement-attachment";
-import { formatDate, formatDuration, formatMoment, formatPaise } from "../format";
+import { formatDate, formatMoment, formatPaise } from "../format";
 import { goTo } from "../nav";
 import { Busy } from "../Loading";
 import { DeletionPreviewNote } from "./DeletionScope";
@@ -56,7 +56,7 @@ function StatusBadge({ status }: { status: ImportRecord["status"] }) {
         : status === "failed" || status === "not_a_statement"
           ? "danger"
           : "muted";
-  const label = status.replaceAll("_", " ");
+  const label = status === "parsing" ? "Ready" : status.replaceAll("_", " ");
   return (
     <span className={`badge ${tone}`}>
       {label.charAt(0).toUpperCase() + label.slice(1)}
@@ -727,61 +727,28 @@ function shortError(message: string | null, limit = 140): string {
   return text.length > limit ? `${text.slice(0, limit - 3)}…` : text;
 }
 
-/** What the categorization behind a committed import is doing, in place. */
+/** What categorization did for a committed import, with a chat hand-off when needed. */
 export function CategorizeStatus({
   importId,
   state,
-  onRefresh,
 }: {
   importId: string;
   state: CategorizeState;
-  onRefresh: () => void;
 }) {
-  const ticking = state.state === "running" || state.state === "queued";
-  const [now, setNow] = useState(() => Date.now());
-  const [retrying, setRetrying] = useState(false);
-  const [retryError, setRetryError] = useState<string | null>(null);
-
-  // The server holds the state; look again while it is still working.
-  useEffect(() => {
-    if (!ticking) return;
-    const clock = window.setInterval(() => setNow(Date.now()), 1000);
-    const poll = window.setInterval(onRefresh, 4000);
-    return () => {
-      window.clearInterval(clock);
-      window.clearInterval(poll);
-    };
-  }, [ticking, onRefresh]);
-
-  async function retry() {
-    setRetrying(true);
-    setRetryError(null);
-    try {
-      await api(`/api/imports/${importId}/categorize`, { method: "POST" });
-      onRefresh();
-    } catch (caught) {
-      setRetryError(errorMessage(caught));
-    } finally {
-      setRetrying(false);
-    }
-  }
-
   if (state.state === "failed") {
     return (
       <div className="act-poll act-categorize" data-tone="danger" role="alert">
         <AlertCircle size={16} strokeWidth={1.8} aria-hidden="true" />
         <span className="act-categorize-text">Categorizing stopped. {shortError(state.error)}</span>
-        <button type="button" className="ghost small" disabled={retrying} onClick={() => void retry()}>
-          {retrying ? (
-            <>
-              <Busy />
-              Retrying…
-            </>
-          ) : (
-            "Retry"
-          )}
+        <button
+          type="button"
+          className="ghost small"
+          onClick={() =>
+            askAgent(`Please categorize committed import ${importId}.`, { send: true })
+          }
+        >
+          Categorize in chat
         </button>
-        {retryError && <span className="error">{retryError}</span>}
       </div>
     );
   }
@@ -796,8 +763,8 @@ export function CategorizeStatus({
           {categorizeSummary(state.labeled ?? 0, uncategorized, failedPayees)}
           {state.state === "partial" && failedPayees > 0 && (
             <span className="fine">
-              {failedPayees} {failedPayees === 1 ? "payee" : "payees"} got no answer from the
-              model and stay uncategorized.
+              {failedPayees} {failedPayees === 1 ? "payee" : "payees"} got no answer and stay
+              uncategorized.
             </span>
           )}
         </span>
@@ -810,27 +777,18 @@ export function CategorizeStatus({
     );
   }
 
-  if (state.state === "running") {
-    const started = state.started_at ? new Date(state.started_at).getTime() : now;
-    return (
-      <div className="act-poll act-categorize">
-        <span className="act-busy" aria-hidden="true">
-          <Busy />
-        </span>
-        <span className="act-categorize-text" role="status">
-          Categorizing transactions…{" "}
-          <span aria-hidden="true">running {formatDuration((now - started) / 1000)}</span>
-        </span>
-      </div>
-    );
-  }
-
   return (
     <div className="act-poll act-categorize" role="status">
-      <span className="act-busy">
-        <Busy />
-        Categorizing will start in a moment.
-      </span>
+      <span className="act-categorize-text">Transactions are ready to categorize.</span>
+      <button
+        type="button"
+        className="ghost small"
+        onClick={() =>
+          askAgent(`Please categorize committed import ${importId}.`, { send: true })
+        }
+      >
+        Categorize in chat
+      </button>
     </div>
   );
 }
@@ -920,15 +878,6 @@ export function ImportsPanel({
   // adjustment: the statement wins, but only the user's yes may replace their own figure.
   const statedBalanceReason = selected?.stated_balance_reason ?? null;
   const needsConfirmation = closingAdjustment !== 0 || statedBalanceReason !== null;
-  const categorizePolling = Boolean(
-    selected?.categorize &&
-      ["queued", "running", "retrying"].includes(selected.categorize.state),
-  );
-  const parsePolling = Boolean(
-    selected && ["parsing", "needs_password", "needs_input"].includes(selected.status),
-  );
-  const needsPoll = parsePolling || categorizePolling;
-
   const refreshSelected = useCallback(async () => {
     const id = selected?.import_id;
     if (!id) return;
@@ -937,19 +886,12 @@ export function ImportsPanel({
       const next = await api<ImportRecord>(`/api/imports/${id}`);
       if (writeSeq.current !== seq) return;
       setSelected(next);
-      setPollError(null);
       if (next.status !== "parsing") reloadList();
     } catch (caught) {
       if (writeSeq.current !== seq) return;
-      setPollError(errorMessage(caught));
+      setError(errorMessage(caught));
     }
   }, [selected?.import_id, reloadList]);
-
-  useEffect(() => {
-    if (!needsPoll || busy !== null) return;
-    const timer = window.setInterval(() => void refreshSelected(), 2500);
-    return () => window.clearInterval(timer);
-  }, [needsPoll, busy, refreshSelected]);
 
   async function openImport(importId: string) {
     writeSeq.current += 1;
@@ -1029,6 +971,17 @@ export function ImportsPanel({
       setPassword("");
       setPollError(null);
       reloadList();
+      if (path === "password" && next.status === "parsing") {
+        askAgent(
+          `Unlocked ${next.attachment?.filename ?? "the statement"} (${next.import_id}). Please continue importing it.`,
+          { send: true },
+        );
+      } else if (path === "commit" && next.status === "committed" && reviewOnly) {
+        askAgent(
+          `Committed import ${next.import_id}. Please categorize the transactions and continue.`,
+          { send: true },
+        );
+      }
     } catch (caught) {
       setError(errorMessage(caught));
       // A refused commit states the amount it would book now: show it before it can be answered.
@@ -1051,10 +1004,15 @@ export function ImportsPanel({
     setError(null);
     setRetryError(null);
     try {
-      setSelected(
-        await api<ImportRecord>(`/api/imports/${selected.import_id}/retry`, { method: "POST" }),
-      );
+      const next = await api<ImportRecord>(`/api/imports/${selected.import_id}/retry`, {
+        method: "POST",
+      });
+      setSelected(next);
       reloadList();
+      askAgent(
+        `Please retry importing ${selected.import_id} (${selected.attachment?.filename ?? "statement"}).`,
+        { send: true },
+      );
     } catch (caught) {
       // A 409 states why the file cannot be read again right now.
       setRetryError(errorMessage(caught));
@@ -1166,13 +1124,13 @@ export function ImportsPanel({
               onChange={(event) => {
                 const files = Array.from(event.target.files ?? []);
                 event.target.value = "";
-                if (files.length) attachAgent(files);
+                if (files.length) attachAgent(files, { send: true });
               }}
             />
           </label>
         </div>
         <p className="fine">
-          Choosing files attaches them to a chat message, so you can add a note and send.
+          Choosing files opens chat and starts importing them.
         </p>
       </section>}
 
@@ -1411,19 +1369,45 @@ export function ImportsPanel({
 
               {selected.reason && <p className="notice">{selected.reason}</p>}
 
-              {selected.categorize && (
-                <CategorizeStatus importId={selected.import_id} state={selected.categorize} onRefresh={() => void refreshSelected()} />
+              {selected.categorize ? (
+                <CategorizeStatus importId={selected.import_id} state={selected.categorize} />
+              ) : (
+                selected.status === "committed" && (
+                  <div className="act-poll act-categorize" role="status">
+                    <span className="act-categorize-text">
+                      Transactions are ready to categorize.
+                    </span>
+                    <button
+                      type="button"
+                      className="ghost small"
+                      onClick={() =>
+                        askAgent(`Please categorize committed import ${selected.import_id}.`, {
+                          send: true,
+                        })
+                      }
+                    >
+                      Categorize in chat
+                    </button>
+                  </div>
+                )
               )}
 
-              {parsePolling && (
+              {(selected.status === "parsing" ||
+                (selected.status === "needs_input" && !selected.opening_required)) && (
                 <div className="act-poll" role="status">
-                  <span className="act-busy">
-                    <Busy />
-                    {selected.status === "parsing"
-                      ? "Reading the statement…"
-                      : "The parser needs one more answer…"}
-                  </span>
-                  <span>This view updates automatically.</span>
+                  <span>Ready to import in chat.</span>
+                  <button
+                    type="button"
+                    className="ghost small"
+                    onClick={() =>
+                      askAgent(
+                        `Please import statement ${selected.import_id} (${selected.attachment?.filename ?? "file"}).`,
+                        { send: true },
+                      )
+                    }
+                  >
+                    Continue in chat
+                  </button>
                 </div>
               )}
               {pollError && (

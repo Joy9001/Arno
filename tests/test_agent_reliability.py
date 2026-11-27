@@ -49,7 +49,7 @@ async def test_the_backup_model_takes_over_without_sticking(demo_ledger):
 
 
 def test_the_turn_ceilings_are_wide_but_finite():
-    assert TURN_LIMITS.request_limit == 25
+    assert TURN_LIMITS.request_limit == 40
     # No total-time limit: a request that sends nothing for ten minutes is the only cut-off.
     assert MODEL_SETTINGS["timeout"] == STALL_SECONDS
     assert "request_timeout" not in MODEL_SETTINGS

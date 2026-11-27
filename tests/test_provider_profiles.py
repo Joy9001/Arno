@@ -36,10 +36,10 @@ def test_env_parser_fills_the_explicit_provider(monkeypatch):
 
 
 def test_an_unset_role_is_unconfigured(monkeypatch):
-    monkeypatch.delenv("VISION_BASE_URL", raising=False)
-    monkeypatch.delenv("VISION_MODEL", raising=False)
+    monkeypatch.delenv("STT_BASE_URL", raising=False)
+    monkeypatch.delenv("STT_MODEL", raising=False)
 
-    config = role_config("VISION")
+    config = role_config("STT")
 
     assert config.provider == "openai"
     assert not config.configured

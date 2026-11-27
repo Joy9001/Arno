@@ -4,20 +4,28 @@ import {
   type ToolCallMessagePartComponent,
   type ToolCallMessagePartProps,
 } from "@assistant-ui/react";
-import { ToolFallback } from "@/components/tool-fallback.aui";
+import { ToolFallback, toolOutcome } from "@/components/tool-fallback.aui";
 import { ChatToolFallback } from "./parts";
 import { TOOL_COPY, toolLabel, type ToolCopy } from "./tool-copy";
 import { ToolWidgets } from "./widgets";
 import { hasStandaloneWidget } from "./widgets/results";
 
 function summary(copy: ToolCopy, props: ToolCallMessagePartProps): string {
-  if (props.status?.type === "running") return copy.running;
-  if (props.status?.type === "incomplete") {
-    return props.status.reason === "cancelled"
-      ? "This step was cancelled."
-      : "This step failed. Open for the details.";
+  switch (toolOutcome(props)) {
+    case "running":
+      return copy.running;
+    case "waiting":
+      return "Waiting for your confirmation.";
+    case "denied":
+    case "cancelled":
+      return "This step was cancelled.";
+    case "unconfirmed":
+      return "The outcome could not be confirmed. Open for the details.";
+    case "failed":
+      return "This step failed. Open for the details.";
+    case "complete":
+      return copy.done;
   }
-  return copy.done;
 }
 
 function KnownToolBody({
@@ -30,10 +38,18 @@ function KnownToolBody({
       <ToolFallback.Trigger
         toolName={copy.label}
         status={props.status}
+        isError={props.isError}
+        result={props.result}
+        approval={props.approval}
       />
       <ToolFallback.Content>
         <p className="aui-tool-summary">{summary(copy, props)}</p>
-        <ToolFallback.Error status={props.status} />
+        <ToolFallback.Error
+          status={props.status}
+          isError={props.isError}
+          result={props.result}
+          approval={props.approval}
+        />
         <ToolFallback.Args argsText={props.argsText} />
         <ToolFallback.Result result={props.result} />
       </ToolFallback.Content>
@@ -69,6 +85,8 @@ export const CHAT_TOOLKIT = defineToolkit({
   correct_movement: { type: "backend", render: Tool },
   update_setup: { type: "backend", render: Tool },
   undo: { type: "backend", render: Tool },
+  import_statement: { type: "backend", render: Tool },
+  categorize_import: { type: "backend", render: Tool },
   run_python: { type: "backend", render: Tool },
   web_search: { type: "backend", render: Tool },
 });

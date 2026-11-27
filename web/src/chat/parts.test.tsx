@@ -1,8 +1,14 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { ComponentProps } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api";
 import { ChatToolFallback } from "./parts";
 import { ChatSurfaceContext } from "./surface";
+
+vi.mock("../api", () => ({
+  api: vi.fn(),
+  errorMessage: (caught: unknown) => String(caught),
+}));
 
 type Props = ComponentProps<typeof ChatToolFallback>;
 
@@ -20,6 +26,10 @@ function pending(respondToApproval: (answer: { approved: boolean }) => Promise<v
 }
 
 describe("a pending confirm card", () => {
+  beforeEach(() => {
+    vi.mocked(api).mockReset();
+  });
+
   it.each([
     { toolName: "correct_movement", args: { changes: { category: "Food" } }, label: "Category", unchanged: " Food ", changed: "Travel", edit: { category: "Travel" } },
     { toolName: "update_setup", args: { entity: "settings", data: { floor_rupees: 100 } }, label: "Floor (₹)", unchanged: "100.00", changed: "200.50", edit: { floor_rupees: 200.5 } },
@@ -57,6 +67,58 @@ describe("a pending confirm card", () => {
     fireEvent.click(confirm);
 
     expect(respond).toHaveBeenCalledTimes(1);
+    expect(respond).toHaveBeenCalledWith({ approved: true });
+  });
+
+  it("shows human-readable movement details for correct_movement approvals", async () => {
+    vi.mocked(api).mockResolvedValueOnce({
+      id: "mov_123",
+      date: "2026-11-12",
+      kind: "expense",
+      description: "Swiggy order",
+      one_off: false,
+      amount_paise: 45000,
+      category_name: "Food & Dining",
+      payee_name: "Swiggy",
+      transfers: [],
+      evidence: [],
+      undo_id: null,
+    });
+    const respond = vi.fn(async () => {});
+    const props = {
+      ...pending(respond),
+      toolName: "correct_movement",
+      args: {
+        movement_id: "mov_123",
+        changes: { category: "Other" },
+        scope: "all",
+      } as Props["args"],
+    };
+    render(<ChatToolFallback {...props} />);
+
+    expect(await screen.findByText(/Swiggy · ₹450/)).toBeTruthy();
+    expect(screen.getByText("Food & Dining")).toBeTruthy();
+    expect(screen.getByText("New category")).toBeTruthy();
+    expect(screen.getByText("All past & future for this payee")).toBeTruthy();
+    expect(screen.queryByText('{"category":"Other"}')).toBeNull();
+  });
+
+  it("falls back to movement_id if the movement lookup fails", async () => {
+    vi.mocked(api).mockRejectedValueOnce(new Error("Not found"));
+    const respond = vi.fn(async () => {});
+    const props = {
+      ...pending(respond),
+      toolName: "correct_movement",
+      args: {
+        movement_id: "mov_456",
+        changes: { category: "Transport" },
+        scope: "all",
+      } as Props["args"],
+    };
+    render(<ChatToolFallback {...props} />);
+
+    expect(screen.getByText("mov_456")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     expect(respond).toHaveBeenCalledWith({ approved: true });
   });
 });

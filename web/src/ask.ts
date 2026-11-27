@@ -10,7 +10,13 @@ export function askAgent(text: string, options: { send?: boolean } = {}): void {
 
 export type AskDetail = { text: string; send: boolean };
 
-/** Open the assistant with these files already in the composer; the user sends them. */
-export function attachAgent(files: File[]): void {
-  window.dispatchEvent(new CustomEvent<File[]>(ATTACH_EVENT, { detail: files }));
+export type AttachDetail = { files: File[]; send: boolean };
+
+/** Open the assistant with these files in the composer, optionally sending at once. */
+export function attachAgent(files: File[], options: { send?: boolean } = {}): void {
+  window.dispatchEvent(
+    new CustomEvent<AttachDetail>(ATTACH_EVENT, {
+      detail: { files, send: Boolean(options.send) },
+    }),
+  );
 }

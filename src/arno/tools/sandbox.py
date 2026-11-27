@@ -11,7 +11,7 @@ import httpx
 from arno.db.conn import Connection
 
 OUTPUT_CAP = 20_000
-TIMEOUT_SECONDS = 30
+TIMEOUT_SECONDS = 90
 
 
 class SandboxInputError(ValueError):

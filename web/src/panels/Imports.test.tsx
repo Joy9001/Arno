@@ -102,27 +102,129 @@ describe("the statement password card", () => {
     );
   });
 
-  it("clears the password after the server accepts it", async () => {
+  it("clears the password and continues in chat after the server accepts it", async () => {
     let unlocked = false;
-    installFetch((url) => {
-      if (url.startsWith("/api/import-history")) return respond({ items: [] });
-      if (url === "/api/accounts") return respond({ accounts: [] });
-      if (url === "/api/imports/imp_1/password") {
-        unlocked = true;
-        return respond(record("imp_1", "parsing"));
-      }
-      if (url === "/api/imports/imp_1") {
-        return respond(record("imp_1", unlocked ? "parsing" : "needs_password"));
-      }
-      return undefined;
-    });
+    const asked: Array<{ text: string; send: boolean }> = [];
+    const onAsk = (event: Event) => {
+      asked.push((event as CustomEvent<{ text: string; send: boolean }>).detail);
+    };
+    window.addEventListener("arno:ask", onAsk);
+    try {
+      installFetch((url) => {
+        if (url.startsWith("/api/import-history")) return respond({ items: [] });
+        if (url === "/api/accounts") return respond({ accounts: [] });
+        if (url === "/api/imports/imp_1/password") {
+          unlocked = true;
+          return respond(record("imp_1", "parsing"));
+        }
+        if (url === "/api/imports/imp_1") {
+          return respond(record("imp_1", unlocked ? "parsing" : "needs_password"));
+        }
+        return undefined;
+      });
 
-    render(<ImportsPanel importId="imp_1" />);
-    const input = await screen.findByPlaceholderText("Statement password");
-    fireEvent.change(input, { target: { value: "hunter2" } });
-    fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
+      render(<ImportsPanel importId="imp_1" />);
+      const input = await screen.findByPlaceholderText("Statement password");
+      fireEvent.change(input, { target: { value: "hunter2" } });
+      fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
 
-    await waitFor(() => expect(screen.queryByPlaceholderText("Statement password")).toBeNull());
-    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith("/password"))).toBe(true);
+      await waitFor(() => expect(screen.queryByPlaceholderText("Statement password")).toBeNull());
+      expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith("/password"))).toBe(true);
+      expect(asked).toHaveLength(1);
+      expect(asked[0]?.send).toBe(true);
+      expect(asked[0]?.text).toContain("imp_1");
+    } finally {
+      window.removeEventListener("arno:ask", onAsk);
+    }
+  });
+});
+
+describe("chat hand-offs from the import panel", () => {
+  it("dispatches arno:attach with send=true when choosing a file on Imports", async () => {
+    const attached: Array<{ files: File[]; send: boolean }> = [];
+    const onAttach = (event: Event) => {
+      attached.push((event as CustomEvent<{ files: File[]; send: boolean }>).detail);
+    };
+    window.addEventListener("arno:attach", onAttach);
+    try {
+      installFetch((url) => {
+        if (url.startsWith("/api/import-history")) return respond({ items: [] });
+        if (url === "/api/accounts") return respond({ accounts: [] });
+        return undefined;
+      });
+
+      const { container } = render(<ImportsPanel />);
+      const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+      const file = new File(["csv"], "stmt.csv", { type: "text/csv" });
+      fireEvent.change(input, { target: { files: [file] } });
+
+      expect(attached).toHaveLength(1);
+      expect(attached[0]?.send).toBe(true);
+      expect(attached[0]?.files[0]?.name).toBe("stmt.csv");
+    } finally {
+      window.removeEventListener("arno:attach", onAttach);
+    }
+  });
+
+  it("dispatches arno:ask with send=true when committing in reviewOnly mode", async () => {
+    const asked: Array<{ text: string; send: boolean }> = [];
+    const onAsk = (event: Event) => {
+      asked.push((event as CustomEvent<{ text: string; send: boolean }>).detail);
+    };
+    window.addEventListener("arno:ask", onAsk);
+    try {
+      const reviewRecord: ImportRecord = {
+        ...record("imp_r", "review"),
+        account: { id: "acc_1", name: "SBI", kind: "bank" },
+        check: "VERIFIED",
+        opening_evidenced: true,
+        reason: null,
+      };
+      installFetch((url) => {
+        if (url === "/api/accounts") return respond({ accounts: [] });
+        if (url === "/api/imports/imp_r") return respond(reviewRecord);
+        if (url === "/api/imports/imp_r/commit") {
+          return respond({ ...reviewRecord, status: "committed" });
+        }
+        return undefined;
+      });
+
+      render(<ImportsPanel importId="imp_r" reviewOnly />);
+      const commitBtn = await screen.findByRole("button", { name: "Commit import" });
+      fireEvent.click(commitBtn);
+
+      await waitFor(() => expect(asked).toHaveLength(1));
+      expect(asked[0]?.send).toBe(true);
+      expect(asked[0]?.text).toContain("imp_r");
+    } finally {
+      window.removeEventListener("arno:ask", onAsk);
+    }
+  });
+
+  it("shows Ready and Continue in chat for a parsing import in reviewOnly mode", async () => {
+    const asked: Array<{ text: string; send: boolean }> = [];
+    const onAsk = (event: Event) => {
+      asked.push((event as CustomEvent<{ text: string; send: boolean }>).detail);
+    };
+    window.addEventListener("arno:ask", onAsk);
+    try {
+      installFetch((url) => {
+        if (url === "/api/accounts") return respond({ accounts: [] });
+        if (url === "/api/imports/imp_ready") return respond(record("imp_ready", "parsing"));
+        return undefined;
+      });
+
+      render(<ImportsPanel importId="imp_ready" reviewOnly />);
+      const btn = await screen.findByRole("button", { name: "Continue in chat" });
+      expect(screen.getByText("Ready")).toBeTruthy();
+      expect(screen.queryByText("Parsing")).toBeNull();
+
+      fireEvent.click(btn);
+      expect(asked).toHaveLength(1);
+      expect(asked[0]?.send).toBe(true);
+      expect(asked[0]?.text).toContain("imp_ready");
+    } finally {
+      window.removeEventListener("arno:ask", onAsk);
+    }
   });
 });

@@ -6,6 +6,7 @@ from the turn's buffer. Reattach and Stop have their own endpoints; one turn run
 
 from __future__ import annotations
 
+import json
 import uuid
 from dataclasses import replace
 from typing import Any, Literal
@@ -18,7 +19,7 @@ from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 
 from arno.agent import history as history_mod
 from arno.agent.deps import AgentDeps
-from arno.agent.images import with_photos
+from arno.agent.images import with_photos, with_statements
 from arno.agent.turns import TurnBusy, encode_saved_turn, pending_approvals
 from arno.api.deps import Database, PreparationDep, Session, current_session
 from arno.db.conn import Connection
@@ -275,6 +276,23 @@ def _approval_edits(
     return overrides
 
 
+_UI_MESSAGE_KEYS = frozenset({"id", "role", "parts", "metadata"})
+
+
+def _sanitized_run_input_bytes(body: dict[str, Any]) -> bytes:
+    """Drop server-stored envelope fields (`trace_id`, `server_id`) before PydanticAI validates."""
+    raw_messages = body.get("messages")
+    if isinstance(raw_messages, list):
+        cleaned = [
+            {k: v for k, v in msg.items() if k in _UI_MESSAGE_KEYS}
+            if isinstance(msg, dict)
+            else msg
+            for msg in raw_messages
+        ]
+        body = {**body, "messages": cleaned}
+    return json.dumps(body).encode("utf-8")
+
+
 @router.post("/chat")
 async def post_chat(
     request: Request, session: Session, preparation: PreparationDep, conn: Database
@@ -389,9 +407,14 @@ async def post_chat(
         capture_ref, capture_kind = photos[0]["attachment_id"], "photo"
 
     reply_id = f"msg_{uuid.uuid4().hex}"
-    adapter = await VercelAIAdapter.from_request(
-        request,
+    try:
+        run_input = VercelAIAdapter.build_run_input(_sanitized_run_input_bytes(body))
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail="Invalid chat request.") from exc
+    adapter = VercelAIAdapter(
         agent=app.state.agent,
+        run_input=run_input,
+        accept=request.headers.get("accept"),
         sdk_version=7,
         # The streamed reply carries the id it is saved under, so the browser can quote it at once.
         server_message_id=reply_id,
@@ -407,6 +430,33 @@ async def post_chat(
         adapter = replace(
             adapter, run_input=with_photos(adapter.run_input, photos, fallback_text=text)
         )
+    if statements:
+        wanted = [item["import_id"] for item in statements if item.get("import_id")]
+        statuses = (
+            {
+                str(r["id"]): str(r["status"])
+                for r in await conn.fetch(
+                    "SELECT id, status FROM imports WHERE id = ANY($1::text[])", wanted
+                )
+            }
+            if wanted
+            else {}
+        )
+        enriched = [
+            {
+                **item,
+                **(
+                    {"status": statuses[item["import_id"]]}
+                    if item.get("import_id") in statuses
+                    else {}
+                ),
+            }
+            for item in statements
+        ]
+        adapter = replace(
+            adapter,
+            run_input=with_statements(adapter.run_input, enriched, fallback_text=text),
+        )
     deps = AgentDeps(
         conversation_id=thread_id,
         message_id=str(user_row["id"]) if user_row else None,
@@ -415,6 +465,14 @@ async def post_chat(
         capture_ref=capture_ref,
         image_attachments=tuple(photo["attachment_id"] for photo in photos),
     )
+    title = thread.get("title") or (history_mod.title_for(text) if text.strip() else None)
+    if title and not thread.get("title"):
+        await conn.execute(
+            "UPDATE conversations SET title = coalesce(title, $1), updated_at = now() "
+            "WHERE id = $2",
+            title,
+            thread_id,
+        )
     try:
         turn = await app.state.turns.start(
             adapter=adapter,
@@ -422,7 +480,7 @@ async def post_chat(
             message_id=message_id,
             history=history,
             deps=deps,
-            title=thread.get("title"),
+            title=title,
             run_id=run_id,
             reply_id=reply_id,
         )

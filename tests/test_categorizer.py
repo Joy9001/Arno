@@ -6,15 +6,17 @@ from datetime import date
 from typing import Any
 
 import pytest
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+from pydantic_ai.models.function import FunctionModel
 
-from arno.agent.usage import DailyBudgetExceeded
+from arno.agent.builder import build_agent
+from arno.agent.deps import AgentDeps
 from arno.importers import rules as rules_mod
-from arno.importers.categorize import run_categorize
+from arno.importers.categorize import Answer, apply_categorize_answers, prepare_categorize
 from arno.importers.commit import commit_import
 from arno.importers.reconcile import insert_lines, reconcile
 from arno.ledger.accounts import create_account
 from arno.ledger.audit import new_id, undo_group
-from tests.fixtures.categorizer_model import answering
 
 CATEGORY = "Food & Dining"
 
@@ -263,7 +265,7 @@ async def test_deleting_a_rule_keeps_the_label_it_put_on_a_row(ledger):
     )
 
 
-async def test_commit_labels_nothing_and_queues_the_categorizer(ledger):
+async def test_commit_labels_nothing_and_leaves_categorization_for_chat(ledger):
     account = await _account(ledger)
     await _matching_rule(ledger, "swiggy", await _category_id(ledger))
     import_id = await _committed(
@@ -279,10 +281,7 @@ async def test_commit_labels_nothing_and_queues_the_categorizer(ledger):
         import_id,
     )
     assert [row["category_id"] for row in labels] == [None]
-    assert (
-        await ledger.fetchval("SELECT categorize ->> 'state' FROM imports WHERE id = $1", import_id)
-        == "queued"
-    )
+    assert await ledger.fetchval("SELECT categorize FROM imports WHERE id = $1", import_id) is None
 
 
 # The categorizer ---------------------------------------------------------------------------
@@ -316,7 +315,7 @@ def _shops(count: int) -> list[dict[str, Any]]:
     ]
 
 
-async def test_rules_label_first_and_the_model_gets_only_the_rest(ledger):
+async def test_rules_label_first_and_only_pending_payees_return_for_classification(ledger):
     account = await _account(ledger)
     await _matching_rule(ledger, "swiggy", await _category_id(ledger))
     import_id = await _committed(
@@ -327,25 +326,54 @@ async def test_rules_label_first_and_the_model_gets_only_the_rest(ledger):
             _row("UPI/DR/2/ALPHA STORE", debit=20000, day="2026-04-02", counterparty="Alpha Store"),
         ],
     )
-    chunks: list[int] = []
 
-    result = await run_categorize(ledger, import_id, model=answering("Shopping", chunks=chunks))
+    prep = await prepare_categorize(ledger, import_id)
+    assert prep["status"] == "needs_answers"
+    assert [p["key"] for p in prep["pending_payees"]] == ["alpha store"]
 
-    assert result["status"] == "done" and chunks == [1]
+    result = await apply_categorize_answers(
+        ledger,
+        import_id,
+        [Answer(key="alpha store", category="Shopping", confidence="high")],
+    )
+
+    assert result["status"] == "done"
     assert (result["labeled"], result["uncategorized"]) == (2, 0)
     states = await _states(ledger, import_id)
     assert states["UPI/DR/1/SWIGGY/a@okaxis"][0] == CATEGORY
     assert states["UPI/DR/2/ALPHA STORE"][0] == "Shopping"
 
 
-async def test_payees_go_out_in_parallel_chunks_of_the_chunk_size(ledger):
+async def test_pending_payees_paginate_in_batches_of_fifty(ledger):
     import_id = await _committed(ledger, await _account(ledger), _shops(75))
-    chunks: list[int] = []
 
-    result = await run_categorize(ledger, import_id, model=answering("Shopping", chunks=chunks))
+    prep = await prepare_categorize(ledger, import_id)
+    assert prep["status"] == "needs_answers"
+    assert len(prep["pending_payees"]) == 50
+    assert prep["remaining_after_batch"] == 25
 
-    assert sorted(chunks) == [5, 35, 35]
-    assert result["status"] == "done" and result["labeled"] == 75
+    first = await apply_categorize_answers(
+        ledger,
+        import_id,
+        [
+            Answer(key=p["key"], category="Shopping", confidence="high")
+            for p in prep["pending_payees"]
+        ],
+    )
+    assert first["status"] == "needs_answers"
+    assert len(first["pending_payees"]) == 25
+    assert first["remaining_after_batch"] == 0
+
+    second = await apply_categorize_answers(
+        ledger,
+        import_id,
+        [
+            Answer(key=p["key"], category="Shopping", confidence="high")
+            for p in first["pending_payees"]
+        ],
+    )
+    assert second["status"] == "done"
+    assert second["labeled"] == 75
 
 
 async def test_high_labels_and_learns_a_rule_while_low_and_unknown_stay_uncategorized(ledger):
@@ -361,17 +389,20 @@ async def test_high_labels_and_learns_a_rule_while_low_and_unknown_stay_uncatego
             _row("UPI/DR/5/PAYTM", debit=60000, day="2026-04-05", counterparty="Paytm"),
         ],
     )
-    model = answering(
-        per_key={
-            "alpha store": ("Shopping", "high"),
-            "beta store": ("Shopping", "low"),
-            "gamma": ("Not A Category", "high"),
-            "delta": ("Other", "high"),
-            "paytm": ("Shopping", "high"),
-        }
-    )
+    prep = await prepare_categorize(ledger, import_id)
+    assert len(prep["pending_payees"]) == 5
 
-    result = await run_categorize(ledger, import_id, model=model)
+    result = await apply_categorize_answers(
+        ledger,
+        import_id,
+        [
+            Answer(key="alpha store", category="Shopping", confidence="high"),
+            Answer(key="beta store", category="Shopping", confidence="low"),
+            Answer(key="gamma", category="Not A Category", confidence="high"),
+            Answer(key="delta", category="Other", confidence="high"),
+            Answer(key="paytm", category="Shopping", confidence="high"),
+        ],
+    )
 
     states = await _states(ledger, import_id)
     assert states["UPI/DR/1/ALPHA STORE"][0] == "Shopping"
@@ -387,31 +418,64 @@ async def test_high_labels_and_learns_a_rule_while_low_and_unknown_stay_uncatego
     assert (result["labeled"], result["uncategorized"]) == (1, 4)
 
 
-async def test_a_failed_chunk_makes_the_run_partial_and_keeps_the_other_answers(ledger):
-    import_id = await _committed(ledger, await _account(ledger), _shops(40))
-    model = answering("Shopping", fail_when=lambda keys: len(keys) < 35)
-
-    result = await run_categorize(ledger, import_id, model=model)
-
-    assert result["status"] == "partial" and result["failed_payees"] == 5
-    assert (result["labeled"], result["uncategorized"]) == (35, 5)
-    body = await ledger.fetchval("SELECT body FROM notifications WHERE kind = 'categorize_done'")
-    assert "5 payees" in body and "shop" not in body.lower()
-
-
-async def test_a_spend_stop_fails_the_run_and_writes_nothing(ledger):
+async def test_main_agent_drives_categorize_import_tool(ledger):
+    account = await _account(ledger)
     import_id = await _committed(
         ledger,
-        await _account(ledger),
+        account,
         [_row("UPI/DR/1/ALPHA STORE", debit=20000, counterparty="Alpha Store")],
     )
 
-    def stop(keys: list[str]) -> bool:
-        raise DailyBudgetExceeded("limit")
+    def script(messages, info) -> ModelResponse:
+        del info
+        returns = [
+            part
+            for msg in messages
+            for part in getattr(msg, "parts", [])
+            if isinstance(part, ToolReturnPart) and part.tool_name == "categorize_import"
+        ]
+        if not returns:
+            return ModelResponse(
+                parts=[ToolCallPart("categorize_import", {"import_id": import_id})]
+            )
+        if len(returns) == 1:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        "categorize_import",
+                        {
+                            "import_id": import_id,
+                            "answers": [
+                                {"key": "alpha store", "category": "Shopping", "confidence": "high"}
+                            ],
+                        },
+                    )
+                ]
+            )
+        return ModelResponse(parts=[TextPart("Categorized.")])
 
-    with pytest.raises(DailyBudgetExceeded):
-        await run_categorize(ledger, import_id, model=answering(fail_when=stop))
-    assert await ledger.fetchval("SELECT count(*) FROM category_rules") == 0
+    agent = build_agent(model=FunctionModel(script))
+    await agent.run(
+        f"Categorize import {import_id}.",
+        deps=AgentDeps(conversation_id="cnv_cat"),
+    )
+
+    states = await _states(ledger, import_id)
+    assert states["UPI/DR/1/ALPHA STORE"][0] == "Shopping"
+
+
+async def test_prepare_categorize_rejects_uncommitted_import(ledger):
+    account = await _account(ledger)
+    raw = await ledger.fetchrow("SELECT * FROM accounts WHERE id = $1", account["id"])
+    import_id = await new_id(ledger, "imp")
+    await ledger.execute(
+        "INSERT INTO imports (id, file_hash, status, account_id, commit_groups) "
+        "VALUES ($1, 'h-uncomm', 'review', $2, '[]'::jsonb)",
+        import_id,
+        raw["id"],
+    )
+    with pytest.raises(ValueError, match="committed"):
+        await prepare_categorize(ledger, import_id)
 
 
 async def test_undoing_the_categorize_group_removes_its_labels_and_rules(ledger):
@@ -420,7 +484,12 @@ async def test_undoing_the_categorize_group_removes_its_labels_and_rules(ledger)
         await _account(ledger),
         [_row("UPI/DR/1/ALPHA STORE", debit=20000, counterparty="Alpha Store")],
     )
-    await run_categorize(ledger, import_id, model=answering("Shopping"))
+    await prepare_categorize(ledger, import_id)
+    await apply_categorize_answers(
+        ledger,
+        import_id,
+        [Answer(key="alpha store", category="Shopping", confidence="high")],
+    )
     groups = await ledger.fetchval("SELECT categorize_groups FROM imports WHERE id = $1", import_id)
     assert len(groups) == 1
 

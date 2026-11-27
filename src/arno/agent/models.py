@@ -187,10 +187,6 @@ def model_for(model_id: str) -> Model:
     return build_model(replace(chat_config(), model=model_id))
 
 
-def vision_model() -> Model:
-    return build_model(role_config("VISION"))
-
-
 def backup_model() -> Model | None:
     if not os.environ.get("CHAT_FALLBACK_BASE_URL") and not os.environ.get("CHAT_FALLBACK_MODEL"):
         return None
@@ -207,5 +203,4 @@ __all__ = [
     "opencode_session",
     "primary_model",
     "role_config",
-    "vision_model",
 ]

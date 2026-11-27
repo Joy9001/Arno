@@ -38,18 +38,98 @@ function parseSql(argsText: string | undefined): { sql?: string; pretty: string 
   }
 }
 
-function StatusIcon({ status }: { status?: ToolCallMessagePartStatus }) {
-  if (status?.type === "running") {
-    return <Loader2 className="size-3.5 shrink-0 animate-spin text-[var(--lime)] motion-reduce:animate-none" aria-hidden="true" />;
+export type ToolOutcome =
+  | "running"
+  | "waiting"
+  | "denied"
+  | "cancelled"
+  | "failed"
+  | "unconfirmed"
+  | "complete";
+
+function resultRecord(result: unknown): Record<string, unknown> | null {
+  return result !== null && typeof result === "object" && !Array.isArray(result)
+    ? (result as Record<string, unknown>)
+    : null;
+}
+
+export function toolErrorMessage(result: unknown): string | null {
+  const rec = resultRecord(result);
+  if (!rec) return null;
+  for (const key of ["error", "message"] as const) {
+    const value = rec[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
   }
+  return null;
+}
+
+export function toolOutcome({
+  status,
+  isError,
+  result,
+  approval,
+}: {
+  status?: ToolCallMessagePartStatus;
+  isError?: boolean;
+  result?: unknown;
+  approval?: { approved?: boolean };
+}): ToolOutcome {
+  if (approval?.approved === false) return "denied";
+  if (status?.type === "running") return "running";
+  if (status?.type === "requires-action") return "waiting";
   if (status?.type === "incomplete") {
-    return status.reason === "cancelled" ? (
-      <XCircle className="size-3.5 shrink-0 text-[var(--orange)]" aria-hidden="true" />
-    ) : (
-      <AlertCircle className="size-3.5 shrink-0 text-[var(--red)]" aria-hidden="true" />
-    );
+    return status.reason === "cancelled" ? "cancelled" : "failed";
   }
-  return <Check className="size-3.5 shrink-0 text-[var(--green)]" aria-hidden="true" />;
+  const rec = resultRecord(result);
+  if (rec && (rec.status === "outcome_unknown" || rec.committed === "unknown")) {
+    return "unconfirmed";
+  }
+  if (
+    isError === true ||
+    (rec !== null &&
+      (rec.ok === false ||
+        rec.status === "error" ||
+        (typeof rec.error === "string" && rec.error.trim().length > 0)))
+  ) {
+    return "failed";
+  }
+  return "complete";
+}
+
+export function toolOutcomeMeta(outcome: ToolOutcome): string | undefined {
+  switch (outcome) {
+    case "running":
+      return "Running…";
+    case "waiting":
+      return "Waiting";
+    case "denied":
+      return "Denied";
+    case "cancelled":
+      return "Stopped";
+    case "unconfirmed":
+      return "Unconfirmed";
+    case "failed":
+      return "Failed";
+    case "complete":
+      return undefined;
+  }
+}
+
+function StatusIcon({ outcome }: { outcome: ToolOutcome }) {
+  switch (outcome) {
+    case "running":
+      return <Loader2 className="size-3.5 shrink-0 animate-spin text-[var(--lime)] motion-reduce:animate-none" aria-hidden="true" />;
+    case "waiting":
+    case "unconfirmed":
+      return <AlertCircle className="size-3.5 shrink-0 text-[var(--orange)]" aria-hidden="true" />;
+    case "denied":
+    case "cancelled":
+      return <XCircle className="size-3.5 shrink-0 text-[var(--orange)]" aria-hidden="true" />;
+    case "failed":
+      return <AlertCircle className="size-3.5 shrink-0 text-[var(--red)]" aria-hidden="true" />;
+    case "complete":
+      return <Check className="size-3.5 shrink-0 text-[var(--green)]" aria-hidden="true" />;
+  }
 }
 
 function ToolFallbackRoot({
@@ -94,18 +174,39 @@ function ToolFallbackRoot({
 function ToolFallbackTrigger({
   toolName,
   status,
+  isError,
+  result,
+  approval,
   meta,
 }: {
   toolName: string;
   status?: ToolCallMessagePartStatus;
+  isError?: boolean;
+  result?: unknown;
+  approval?: { approved?: boolean };
   meta?: string;
 }) {
   const label = toolName.replaceAll("_", " ");
+  const outcome = toolOutcome({ status, isError, result, approval });
+  const badge = meta ?? toolOutcomeMeta(outcome);
   return (
     <CollapsibleTrigger className="group/trigger flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-[var(--text)] transition-colors hover:bg-white/[0.04] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--lime)]">
-      <StatusIcon status={status} />
+      <StatusIcon outcome={outcome} />
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {meta && <span className="font-mono text-[11px] tabular-nums text-[var(--sub)]">{meta}</span>}
+      {badge && (
+        <span
+          className={cn(
+            "font-mono text-[11px] tabular-nums",
+            outcome === "failed"
+              ? "text-[var(--red)]"
+              : outcome === "unconfirmed" || outcome === "waiting" || outcome === "denied" || outcome === "cancelled"
+                ? "text-[var(--orange)]"
+                : "text-[var(--sub)]",
+          )}
+        >
+          {badge}
+        </span>
+      )}
       <ChevronRight
         className="size-3.5 shrink-0 text-[var(--sub)] transition-transform duration-150 group-data-open/trigger:rotate-90 group-data-panel-open/trigger:rotate-90 motion-reduce:transition-none"
         aria-hidden="true"
@@ -122,13 +223,39 @@ function ToolFallbackContent({ children }: { children: ReactNode }) {
   );
 }
 
-function ToolFallbackError({ status }: { status?: ToolCallMessagePartStatus }) {
-  if (status?.type !== "incomplete") return null;
-  return (
-    <p role="status" className="text-[var(--orange)]">
-      {status.reason === "cancelled" ? "Cancelled before finishing." : "This step did not finish."}
-    </p>
-  );
+function ToolFallbackError({
+  status,
+  isError,
+  result,
+  approval,
+}: {
+  status?: ToolCallMessagePartStatus;
+  isError?: boolean;
+  result?: unknown;
+  approval?: { approved?: boolean };
+}) {
+  const outcome = toolOutcome({ status, isError, result, approval });
+  if (outcome === "cancelled") {
+    return <p role="status" className="text-[var(--orange)]">Cancelled before finishing.</p>;
+  }
+  if (outcome === "denied") {
+    return <p role="status" className="text-[var(--orange)]">Denied before running.</p>;
+  }
+  if (outcome === "unconfirmed") {
+    return (
+      <p role="status" className="text-[var(--orange)]">
+        {toolErrorMessage(result) ?? "The outcome could not be confirmed."}
+      </p>
+    );
+  }
+  if (outcome === "failed") {
+    return (
+      <p role="status" className="text-[var(--red)]">
+        {toolErrorMessage(result) ?? "This step failed."}
+      </p>
+    );
+  }
+  return null;
 }
 
 function ToolFallbackArgs({ argsText }: { argsText?: string }) {
@@ -156,21 +283,13 @@ function ToolFallbackResult({ result }: { result: unknown }) {
   );
 }
 
-const ToolFallbackImpl: ToolCallMessagePartComponent = ({ toolName, status, argsText, result, approval }) => {
+const ToolFallbackImpl: ToolCallMessagePartComponent = ({ toolName, status, isError, argsText, result, approval }) => {
   const [open, setOpen] = useState(false);
-  const meta =
-    approval?.approved === false
-      ? "Denied"
-      : status.type === "running"
-        ? "Running…"
-        : status.type === "incomplete"
-          ? "Stopped"
-          : undefined;
   return (
     <ToolFallbackRoot open={open} onOpenChange={setOpen}>
-      <ToolFallbackTrigger toolName={toolName} status={status} meta={meta} />
+      <ToolFallbackTrigger toolName={toolName} status={status} isError={isError} result={result} approval={approval} />
       <ToolFallbackContent>
-        <ToolFallbackError status={status} />
+        <ToolFallbackError status={status} isError={isError} result={result} approval={approval} />
         <ToolFallbackArgs argsText={argsText} />
         <ToolFallbackResult result={result} />
       </ToolFallbackContent>

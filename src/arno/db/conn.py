@@ -12,6 +12,7 @@ import asyncio
 import json
 import shlex
 from contextvars import ContextVar, Token
+from datetime import date, datetime
 from typing import Any, Literal, cast, override
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 
@@ -176,9 +177,15 @@ def role_dsn(base_dsn: str, role: Role, settings: Settings | None = None) -> str
     return make_conninfo(**info)
 
 
+def _json_default(value: Any) -> str:
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+
 def _encode_json(value: Any) -> str:
     """Encode a JSON/JSONB value, leaving one already serialized alone."""
-    return value if isinstance(value, str) else json.dumps(value)
+    return value if isinstance(value, str) else json.dumps(value, default=_json_default)
 
 
 # loop -> (dsn, pool). TestClient runs the app lifespan on its own loop, so binding is per loop.

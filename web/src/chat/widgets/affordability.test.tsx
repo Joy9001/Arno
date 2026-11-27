@@ -65,4 +65,27 @@ describe("affordability lab", () => {
     const params = new URLSearchParams(String(vi.mocked(api).mock.calls[0][0]).split("?")[1]);
     expect(params.get("amount_paise")).toBe("62345");
   });
+
+  it("toggles Timeline/Details and resets edited what-if controls", () => {
+    const seed = parseProjectionReceipt(raw);
+    expect(seed).not.toBeNull();
+    render(<AffordabilityLab seed={seed!} initialTimeline />);
+
+    const timelineBtn = screen.getByRole("button", { name: "Timeline" });
+    const detailsBtn = screen.getByRole("button", { name: "Details" });
+    expect(timelineBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(detailsBtn.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(detailsBtn);
+    expect(timelineBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(detailsBtn.getAttribute("aria-pressed")).toBe("true");
+
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    fireEvent.change(screen.getByLabelText(/Reducible spending cut/), { target: { value: "15" } });
+    expect(screen.getByText("Showing what-if preview.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(screen.getByText(/Adjust any control to test a purchase/)).toBeTruthy();
+  });
 });

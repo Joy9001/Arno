@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>An import passes the checks before review</title>
+  <title>The main agent drives every import through code checks</title>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -56,12 +56,12 @@
 <body>
   <div class="frame">
     <p class="eyebrow">Flowchart · Arno system design, step 5</p>
-    <h1>An import passes the checks before review</h1>
+    <h1>The main agent drives every import through code checks</h1>
 
     <div class="diagram-container">
       <svg viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="sd-import-pipeline-title sd-import-pipeline-desc">
-        <title id="sd-import-pipeline-title">An import passes the checks before review</title>
-        <desc id="sd-import-pipeline-desc">An upload opens an import card that unlocks the file; extraction reads it with one vision call or a script the host reruns; code checks the rows, a failure goes back to extraction with its reason, and a pass goes to the review screen and your commit.</desc>
+        <title id="sd-import-pipeline-title">The main agent drives every import through code checks</title>
+        <desc id="sd-import-pipeline-desc">An attached statement lands as a file chip in chat; the main agent inspects it with import_statement, prompts for any password on an assistant card, extracts rows via run_python or page images, passes deterministic checks, and shows an assistant review card for commit.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
         </defs>
@@ -69,63 +69,58 @@
         <rect width="100%" height="100%" fill="#f5f5f5"/>
 
         <!-- Arrows (drawn before boxes) -->
-        <path d="M 120,96 V 176" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <path d="M 200,220 H 280" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <path d="M 280,264 H 200" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
-        <path d="M 600,236 H 680" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <path d="M 760,192 V 160 Q 760,152 752,152 H 448 Q 440,152 440,160 V 176" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
-        <path d="M 840,280 V 360" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <path d="M 840,432 V 480" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 130,104 V 240 Q 130,248 138,248 H 280" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 600,248 H 680" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 800,196 V 152 Q 800,144 792,144 H 448 Q 440,144 440,152 V 180" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <path d="M 800,300 V 364" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 800,440 V 476" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
 
         <!-- Arrow labels -->
-        <rect x="216" y="200" width="48" height="12" fill="#f5f5f5"/>
-        <text x="240" y="209" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">UPLOAD</text>
-        <rect x="208" y="272" width="64" height="12" fill="#f5f5f5"/>
-        <text x="240" y="281" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">STATUS</text>
-        <rect x="616" y="212" width="48" height="12" fill="#f5f5f5"/>
-        <text x="640" y="221" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SUBMIT</text>
-        <rect x="572" y="128" width="56" height="12" fill="#f5f5f5"/>
-        <text x="600" y="137" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">FAIL, WHY</text>
-        <rect x="848" y="316" width="32" height="12" fill="#f5f5f5"/>
-        <text x="864" y="325" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PASS</text>
+        <rect x="180" y="226" width="48" height="12" fill="#f5f5f5"/>
+        <text x="204" y="235" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">UPLOAD</text>
+        <rect x="616" y="226" width="48" height="12" fill="#f5f5f5"/>
+        <text x="640" y="235" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SUBMIT</text>
+        <rect x="592" y="122" width="56" height="12" fill="#f5f5f5"/>
+        <text x="620" y="131" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">FAIL, WHY</text>
+        <rect x="812" y="324" width="36" height="12" fill="#f5f5f5"/>
+        <text x="830" y="333" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PASS</text>
 
         <!-- Nodes -->
-        <rect x="40" y="40" width="160" height="56" rx="6" fill="#f5f5f5"/>
-        <rect x="40" y="40" width="160" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
-        <text x="56" y="64" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">You upload</text>
-        <text x="56" y="81" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">one or more files</text>
-        <rect x="40" y="176" width="160" height="104" rx="6" fill="#f5f5f5"/>
-        <rect x="40" y="176" width="160" height="104" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
-        <text x="56" y="200" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Import card</text>
-        <text x="56" y="217" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">stores the file; unlocks</text>
-        <text x="56" y="230" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">it at once if you give</text>
-        <text x="56" y="243" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">the password</text>
-        <rect x="280" y="176" width="320" height="120" rx="6" fill="#f5f5f5"/>
-        <rect x="280" y="176" width="320" height="120" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
-        <text x="296" y="200" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Extraction</text>
-        <text x="296" y="217" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">photos, short PDFs: one vision call</text>
-        <text x="296" y="230" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">other files: a model run inspects</text>
-        <text x="296" y="243" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">the file and writes a script; the</text>
-        <text x="296" y="256" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">host reruns it and takes the rows</text>
-        <rect x="680" y="192" width="240" height="88" rx="6" fill="#f5f5f5"/>
-        <rect x="680" y="192" width="240" height="88" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="696" y="216" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Checks</text>
-        <text x="696" y="233" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">opening + credits - debits = closing;</text>
-        <text x="696" y="246" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">balance chain; dates;</text>
-        <text x="696" y="259" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">account numbers scrubbed</text>
-        <rect x="760" y="360" width="160" height="72" rx="6" fill="#f5f5f5"/>
-        <rect x="760" y="360" width="160" height="72" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
-        <text x="776" y="384" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Review screen</text>
-        <text x="776" y="401" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">dedupe, reconcile;</text>
-        <text x="776" y="414" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">you approve</text>
-        <rect x="740" y="480" width="180" height="40" rx="20" fill="#f5f5f5"/>
-        <rect x="740" y="480" width="180" height="40" rx="20" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="830" y="504" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Commit to the ledger</text>
+        <rect x="40" y="40" width="180" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="40" y="40" width="180" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <text x="56" y="64" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">You attach</text>
+        <text x="56" y="81" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">chat or Imports; file chip</text>
+        <text x="56" y="94" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">in user bubble, host stores</text>
+
+        <rect x="280" y="180" width="320" height="136" rx="6" fill="#f5f5f5"/>
+        <rect x="280" y="180" width="320" height="136" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+        <text x="296" y="204" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Main agent</text>
+        <text x="296" y="223" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">calls import_statement:</text>
+        <text x="296" y="238" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">locked -> Unlock card (auto-continues)</text>
+        <text x="296" y="253" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">digital PDF/CSV/Excel -> run_python</text>
+        <text x="296" y="268" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">photo or scan -> reads page PNGs</text>
+
+        <rect x="680" y="196" width="240" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="680" y="196" width="240" height="104" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="696" y="220" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Sandbox &amp; checks</text>
+        <text x="696" y="239" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">reruns script (if any) in sandbox;</text>
+        <text x="696" y="254" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">opening + credits - debits = closing;</text>
+        <text x="696" y="269" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">balance chain; dates; last-4 scrub</text>
+
+        <rect x="680" y="364" width="240" height="76" rx="6" fill="#f5f5f5"/>
+        <rect x="680" y="364" width="240" height="76" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <text x="696" y="388" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Review card</text>
+        <text x="696" y="405" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">in assistant reply; dedupe,</text>
+        <text x="696" y="420" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">reconcile; you tap Commit</text>
+
+        <rect x="680" y="476" width="240" height="44" rx="20" fill="#f5f5f5"/>
+        <rect x="680" y="476" width="240" height="44" rx="20" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="800" y="502" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Commit &amp; categorize in chat</text>
 
         <!-- Callout -->
-        <text x="280" y="380" fill="#2d3142" font-size="14" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif">The checks are code. Only they let</text>
-        <text x="280" y="397" fill="#2d3142" font-size="14" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif">extracted rows through, and only</text>
-        <text x="280" y="414" fill="#2d3142" font-size="14" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif">your commit writes the ledger.</text>
+        <text x="280" y="384" fill="#2d3142" font-size="14" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif">One agent owns the whole flow.</text>
+        <text x="280" y="401" fill="#2d3142" font-size="14" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif">Checks gate every row, and</text>
+        <text x="280" y="418" fill="#2d3142" font-size="14" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif">your Commit writes the ledger.</text>
 
         <!-- Legend -->
         <line x1="40" y1="536" x2="920" y2="536" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
@@ -133,11 +128,11 @@
         <rect x="120" y="554" width="16" height="10" rx="2" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
         <text x="144" y="563" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">you</text>
         <rect x="192" y="554" width="16" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
-        <text x="216" y="563" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">extraction</text>
+        <text x="216" y="563" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">main agent</text>
         <rect x="320" y="554" width="16" height="10" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
         <text x="344" y="563" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">code</text>
         <line x1="396" y1="559" x2="420" y2="559" stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4"/>
-        <text x="428" y="563" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">back to extraction</text>
+        <text x="428" y="563" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">back to main agent</text>
       </svg>
     </div>
   </div>

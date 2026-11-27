@@ -13,10 +13,8 @@ from collections.abc import Callable, Coroutine
 from datetime import date, datetime, time
 from typing import Any
 
-from arno.agent.extractor import handle_extract_import
 from arno.db.conn import Connection, connect
 from arno.importers.baselines import handle_recompute_baselines
-from arno.importers.categorize import handle_categorize_import
 from arno.jobs.background import spawn
 from arno.jobs.backup import handle_backup_check
 from arno.jobs.patterns import handle_pattern_detection
@@ -98,22 +96,4 @@ async def run() -> None:
         await asyncio.sleep(60)
 
 
-async def recover() -> int:
-    """At boot, resume work a restart interrupted: categorizing and reading imports."""
-    async with connect() as conn:
-        categorizing = await conn.fetch(
-            """
-            SELECT id FROM imports
-            WHERE status = 'committed' AND categorize ->> 'state' IN ('queued', 'running')
-            """
-        )
-        # An import waiting on a password is `needs_password`, so `parsing` is always resumable.
-        reading = await conn.fetch("SELECT id FROM imports WHERE status = 'parsing'")
-    for row in categorizing:
-        spawn(handle_categorize_import(str(row["id"])), name=f"categorize-{row['id']}")
-    for row in reading:
-        spawn(handle_extract_import(str(row["id"])), name=f"extract-{row['id']}")
-    return len(categorizing) + len(reading)
-
-
-__all__ = ["claim_due_questions", "recover", "run", "tick"]
+__all__ = ["claim_due_questions", "run", "tick"]

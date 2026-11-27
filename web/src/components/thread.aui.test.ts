@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PartState } from "@assistant-ui/react";
-import { classifyParts, runActivityStartsAt } from "./thread.aui";
+import { classifyParts, pendingApprovalToolCallIds, runActivityStartsAt } from "./thread.aui";
 
 function part(value: Record<string, unknown>): PartState {
   return value as unknown as PartState;
@@ -63,5 +63,76 @@ describe("classifyParts", () => {
       attention: [4],
       visible: [2, 6, 7],
     });
+  });
+
+  it("keeps errored and incomplete tool calls inside chronological activity", () => {
+    const parts = [
+      part({
+        type: "tool-call",
+        toolCallId: "call_err",
+        toolName: "run_query",
+        isError: true,
+        status: { type: "complete" },
+        result: { error: 'column "name" does not exist' },
+      }),
+      part({
+        type: "tool-call",
+        toolCallId: "call_inc",
+        toolName: "run_query",
+        status: { type: "incomplete", reason: "error" },
+      }),
+      part({
+        type: "tool-call",
+        toolCallId: "call_ok",
+        toolName: "run_query",
+        status: { type: "complete" },
+        result: { columns: ["id"], rows: [[1]], truncated: false },
+      }),
+      part({ type: "text", text: "Fixed." }),
+    ];
+    const answerFrom = runActivityStartsAt(parts);
+    expect(answerFrom).toBe(2);
+    expect(classifyParts(parts, answerFrom)).toEqual({
+      activity: [0, 1, 2],
+      attention: [],
+      visible: [3],
+    });
+  });
+
+  it("returns only unanswered pending approval toolCallIds", () => {
+    const parts = [
+      part({
+        type: "tool-call",
+        toolCallId: "call_pending_1",
+        toolName: "correct_movement",
+        status: { type: "requires-action" },
+        approval: { id: "call_pending_1" },
+      }),
+      part({
+        type: "tool-call",
+        toolCallId: "call_auto",
+        toolName: "correct_movement",
+        status: { type: "requires-action" },
+        approval: { id: "call_auto", isAutomatic: true },
+      }),
+      part({
+        type: "tool-call",
+        toolCallId: "call_answered",
+        toolName: "correct_movement",
+        status: { type: "complete" },
+        approval: { id: "call_answered", approved: true },
+      }),
+      part({
+        type: "tool-call",
+        toolCallId: "call_pending_2",
+        toolName: "correct_movement",
+        status: { type: "requires-action" },
+        approval: { id: "call_pending_2" },
+      }),
+    ];
+    expect(pendingApprovalToolCallIds(parts, [0, 1, 2, 3])).toEqual([
+      "call_pending_1",
+      "call_pending_2",
+    ]);
   });
 });

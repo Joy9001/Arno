@@ -114,23 +114,173 @@ export function AffordabilityLab({ seed, initialTimeline = false }: { seed: Proj
     }, 350);
     return () => { active = false; window.clearTimeout(timer); };
   }, [edited, hasPurchase, price, days, method, emi, cut, seed.horizon_days, seed.request]);
+  function reset() {
+    setPrice(initialPrice);
+    setDays(initialDays);
+    setMethod(purchaseSeed?.method ?? "account");
+    setEmi(purchaseSeed?.emi_months ?? 3);
+    setCut(seed.request?.cut_percent ?? 0);
+    setHasPurchase(Boolean(purchaseSeed));
+    setEdited(false);
+    setData(seed);
+    setError(null);
+    setLoading(false);
+  }
+
   const readiness = data ? projectionReadiness(data) : null;
   return <section className="chat-card planner [&_input[type=range]]:accent-[var(--lime)]" aria-label="Affordability lab">
-    <h3>Affordability lab</h3>
-    {!edited && <p>The result below is the original projection. Adjust a control to explore a purchase.</p>}
-    <label>Price {formatPaise(price)}<input type="range" min={priceMin} max={priceMax} step="50000" value={price} aria-valuetext={formatPaise(price)} onChange={(event) => { setLoading(true); setEdited(true); setHasPurchase(true); setPrice(Number(event.target.value)); }} /></label>
-    <label>Purchase date {formatDate(dateIn(days))}<input type="range" min={Math.min(0, initialDays)} max={Math.max(60, initialDays)} value={days} onChange={(event) => { setLoading(true); setEdited(true); setHasPurchase(true); setDays(Number(event.target.value)); }} /></label>
-    <label>Payment method <select value={method} onChange={(event) => { setLoading(true); setEdited(true); setHasPurchase(true); setMethod(event.target.value); }}><option value="account">From an account</option><option value="card">Card in full</option><option value="emi">Card EMI</option></select></label>
-    {method === "emi" && <label>EMI months <select value={emi} onChange={(event) => { setLoading(true); setEdited(true); setEmi(Number(event.target.value)); }}>{[3, 6, 9, 12, 18, 24].map((n) => <option key={n}>{n}</option>)}</select></label>}
-    <label>Reducible spending cut {cut}%<input type="range" min="0" max="50" step="5" value={cut} onChange={(event) => { setLoading(true); setEdited(true); setCut(Number(event.target.value)); }} /></label>
-    {loading && <p role="status">Updating projection…</p>}
-    {error && <p role="alert">{error}</p>}
-    {!loading && !error && data && readiness && <>
-      {readiness.ready && (data.floor_set ?? (data.floor_paise ?? 0) > 0) && <div className="planner-gauge" style={{ ["--arc" as string]: `${Math.round(data.floor_probability * 360)}deg` }}><strong>{percent(data.floor_probability)}</strong><span>chance the floor holds</span></div>}
-      <button type="button" className="planner-toggle" onClick={() => setTimeline(!timeline)}>{timeline ? "Show projection details" : "Show spending timeline"}</button>
-      {timeline ? <TimelineStrip payload={data} /> : <ProjectionBody payload={data} />}
-      {readiness.ready && <GoalProgressRing payload={data} />}
-    </>}
+    <div className="planner-head">
+      <div className="planner-title">
+        <h3>Affordability lab</h3>
+        <p className="planner-sub">
+          {edited
+            ? "Showing what-if preview."
+            : "Adjust any control to test a purchase or spending cut."}
+        </p>
+      </div>
+      <div className="planner-head-actions">
+        {edited && (
+          <button type="button" className="ghost small" onClick={reset}>
+            Reset
+          </button>
+        )}
+        <div className="seg" role="group" aria-label="Projection view">
+          <button
+            type="button"
+            aria-pressed={timeline}
+            onClick={() => setTimeline(true)}
+          >
+            Timeline
+          </button>
+          <button
+            type="button"
+            aria-pressed={!timeline}
+            onClick={() => setTimeline(false)}
+          >
+            Details
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div className="planner-controls">
+      <label className="planner-field">
+        <span className="planner-field-head">
+          <span className="planner-field-label">Price</span>
+          <strong className={hasPurchase && edited ? "planner-field-value is-active" : "planner-field-value"}>
+            {formatPaise(price)}
+          </strong>
+        </span>
+        <input
+          type="range"
+          min={priceMin}
+          max={priceMax}
+          step="50000"
+          value={price}
+          aria-valuetext={formatPaise(price)}
+          onChange={(event) => {
+            setLoading(true);
+            setEdited(true);
+            setHasPurchase(true);
+            setPrice(Number(event.target.value));
+          }}
+        />
+      </label>
+
+      <label className="planner-field">
+        <span className="planner-field-head">
+          <span className="planner-field-label">Purchase date</span>
+          <strong className={hasPurchase && edited ? "planner-field-value is-active" : "planner-field-value"}>
+            {formatDate(dateIn(days))}
+          </strong>
+        </span>
+        <input
+          type="range"
+          min={Math.min(0, initialDays)}
+          max={Math.max(60, initialDays)}
+          value={days}
+          onChange={(event) => {
+            setLoading(true);
+            setEdited(true);
+            setHasPurchase(true);
+            setDays(Number(event.target.value));
+          }}
+        />
+      </label>
+
+      <label className="planner-field">
+        <span className="planner-field-head">
+          <span className="planner-field-label">Payment method</span>
+        </span>
+        <select
+          value={method}
+          onChange={(event) => {
+            setLoading(true);
+            setEdited(true);
+            setHasPurchase(true);
+            setMethod(event.target.value);
+          }}
+        >
+          <option value="account">From an account</option>
+          <option value="card">Card in full</option>
+          <option value="emi">Card EMI</option>
+        </select>
+      </label>
+
+      {method === "emi" && (
+        <label className="planner-field">
+          <span className="planner-field-head">
+            <span className="planner-field-label">EMI months</span>
+          </span>
+          <select
+            value={emi}
+            onChange={(event) => {
+              setLoading(true);
+              setEdited(true);
+              setEmi(Number(event.target.value));
+            }}
+          >
+            {[3, 6, 9, 12, 18, 24].map((n) => <option key={n}>{n}</option>)}
+          </select>
+        </label>
+      )}
+
+      <label className="planner-field">
+        <span className="planner-field-head">
+          <span className="planner-field-label">Reducible spending cut</span>
+          <strong className={cut > 0 && edited ? "planner-field-value is-active" : "planner-field-value"}>
+            {cut}%
+          </strong>
+        </span>
+        <input
+          type="range"
+          min="0"
+          max="50"
+          step="5"
+          value={cut}
+          onChange={(event) => {
+            setLoading(true);
+            setEdited(true);
+            setCut(Number(event.target.value));
+          }}
+        />
+      </label>
+    </div>
+
+    {loading && <p className="planner-status" role="status">Updating projection…</p>}
+    {error && <p className="error" role="alert">{error}</p>}
+    {!error && data && readiness && (
+      <div className="planner-output" aria-busy={loading}>
+        {readiness.ready && (data.floor_set ?? (data.floor_paise ?? 0) > 0) && (
+          <div className="planner-gauge" style={{ ["--arc" as string]: `${Math.round(data.floor_probability * 360)}deg` }}>
+            <strong>{percent(data.floor_probability)}</strong>
+            <span>chance the floor holds</span>
+          </div>
+        )}
+        {timeline ? <TimelineStrip payload={data} /> : <ProjectionBody payload={data} />}
+        {readiness.ready && <GoalProgressRing payload={data} />}
+      </div>
+    )}
   </section>;
 }
 

@@ -33,7 +33,7 @@ from arno.ledger.common import today as ledger_today
 from arno.tools import projection as projection_tools
 from arno.tools import write as write_tools
 
-RUNTIME_ROLES = ("CHAT", "CHAT_FALLBACK", "VISION", "STT")
+RUNTIME_ROLES = ("CHAT", "CHAT_FALLBACK", "STT")
 _SAFE_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,119}")
 
 

@@ -14,6 +14,8 @@ import { formatElapsed, useTaskElapsed } from "@/components/assistant-ui/utils/t
 import { Reasoning } from "@/components/reasoning.aui";
 import { ToolFallback } from "@/components/tool-fallback.aui";
 import { Sources } from "@/components/ai-elements/sources";
+import { ghostButton, inkButton, paper } from "@/components/surfaces";
+import { cn } from "@/lib/utils";
 import { toolLabel } from "@/chat/tool-copy";
 import { hasStandaloneWidget } from "@/chat/widgets/results";
 import {
@@ -23,6 +25,7 @@ import {
   ErrorPrimitive,
   MessagePrimitive,
   ThreadPrimitive,
+  useAui,
   useAuiState,
   useScrollLock,
   type AssistantState,
@@ -50,12 +53,90 @@ const isPendingApproval = (part: PartState): boolean =>
   part.approval.resolution === undefined &&
   part.approval.isAutomatic !== true;
 
-/** A decision, an interruption, or a broken step stays visible instead of folding into the run row. */
+/** Tool call IDs of unanswered pending approvals within the attention indices. */
+export const pendingApprovalToolCallIds = (
+  parts: readonly PartState[],
+  indices: readonly number[],
+): string[] => {
+  const ids: string[] = [];
+  for (const index of indices) {
+    const part = parts[index];
+    if (part && isPendingApproval(part) && part.type === "tool-call") {
+      ids.push(part.toolCallId);
+    }
+  }
+  return ids;
+};
+
+function BatchApprovalBar({ toolCallIds }: { toolCallIds: readonly string[] }) {
+  const aui = useAui();
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (toolCallIds.length < 2) return null;
+
+  const respondAll = async (approved: boolean) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      for (const toolCallId of toolCallIds) {
+        await aui.message().part({ toolCallId }).respondToToolApproval({ approved });
+      }
+    } catch (caught) {
+      busyRef.current = false;
+      setBusy(false);
+      setError(
+        caught instanceof Error ? caught.message : "Could not answer all confirmations.",
+      );
+    }
+  };
+
+  return (
+    <div
+      role="group"
+      aria-label="Batch confirmation actions"
+      className={cn(
+        paper,
+        "flex w-full max-w-sm flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-2.5",
+      )}
+    >
+      <span className="text-xs text-muted-foreground">
+        {toolCallIds.length} confirmations needed
+      </span>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          className={cn(ghostButton, "px-3 py-1.5 text-xs font-medium")}
+          disabled={busy}
+          onClick={() => void respondAll(false)}
+        >
+          Cancel all
+        </button>
+        <button
+          type="button"
+          className={cn(inkButton, "rounded-full px-3.5 py-1.5 text-xs font-medium")}
+          disabled={busy}
+          onClick={() => void respondAll(true)}
+        >
+          {busy ? "Confirming…" : "Confirm all"}
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="w-full text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A decision or interruption stays visible outside the disclosure instead of folding into the run row. */
 const isAttentionTool = (part: PartState): boolean =>
   part.type === "tool-call" &&
   (part.status.type === "requires-action" ||
-    part.status.type === "incomplete" ||
-    part.isError === true ||
     isPendingApproval(part) ||
     part.interrupt !== undefined);
 
@@ -391,6 +472,10 @@ function AssistantMessage() {
     () => classifyParts(messageParts, answerFrom),
     [messageParts, answerFrom],
   );
+  const pendingIds = useMemo(
+    () => pendingApprovalToolCallIds(messageParts, attention),
+    [messageParts, attention],
+  );
   const savedTiming = useMemo<RunTiming | undefined>(() => {
     if (
       messageTiming === undefined ||
@@ -444,7 +529,13 @@ function AssistantMessage() {
               />
             ));
           const shown = byIndex(visible);
-          const waiting = attention.length > 0 ? byIndex(attention) : undefined;
+          const waiting =
+            attention.length > 0 ? (
+              <div className="flex flex-col gap-2.5">
+                {pendingIds.length >= 2 && <BatchApprovalBar toolCallIds={pendingIds} />}
+                {byIndex(attention)}
+              </div>
+            ) : undefined;
           if (activity.length === 0) {
             return (
               <>

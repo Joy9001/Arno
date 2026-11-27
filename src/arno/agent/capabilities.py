@@ -245,7 +245,7 @@ async def drain_events(ctx: RunContext[Any], events: AsyncIterable[AgentStreamEv
 
 
 # One request ceiling for every chat, import, and scheduled run.
-TURN_LIMITS = UsageLimits(request_limit=25)
+TURN_LIMITS = UsageLimits(request_limit=40)
 
 
 __all__ = [

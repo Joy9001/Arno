@@ -66,9 +66,14 @@ def _events(response) -> list[dict]:
     ]
 
 
-async def test_the_model_sees_the_file_count_and_no_attachment_id(session_client, ledger):
+async def test_the_model_sees_the_statement_marker_and_never_the_password(session_client, ledger):
     attachment = _upload(session_client)
-    body = _body("client_statement_text", attachment["id"], "Review this statement")
+    body = _body(
+        "client_statement_text",
+        attachment["id"],
+        "Review this statement",
+        attachment["import_id"],
+    )
     seen: list[Any] = []
 
     with session_client.app.state.agent.override(model=_model(seen)):
@@ -83,7 +88,9 @@ async def test_the_model_sees_the_file_count_and_no_attachment_id(session_client
         "Noted."
     )
     assert await ledger.fetchval("SELECT count(*) FROM imports") == 1
-    assert attachment["id"] not in str(seen)
+    assert attachment["id"] in str(seen)
+    assert attachment["import_id"] in str(seen)
+    assert "never-send-this" not in str(seen)
 
     thread = session_client.get("/api/threads/thread_statement/messages").json()
     assert "never-send-this" not in str(thread)

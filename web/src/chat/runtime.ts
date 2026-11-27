@@ -72,6 +72,16 @@ export type ChatTransportConfig = {
  */
 export const CHAT_JOIN_STRATEGY = "none" as const;
 
+/** Strip server-added envelope keys (`server_id`, `trace_id`) that VercelAIAdapter forbids. */
+export function sanitizeOutboundMessages(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((message) => ({
+    id: message.id,
+    role: message.role,
+    parts: message.parts,
+    ...(message.metadata !== undefined ? { metadata: message.metadata } : {}),
+  }));
+}
+
 /** The data refs stay in the UI; the model needs a prompt when the turn is only files. */
 function attachmentPrompt(messages: ChatMessage[]): ChatMessage[] {
   const last = messages.at(-1);
@@ -116,7 +126,7 @@ export class ChatTransport extends AssistantChatTransport<ChatMessage> {
             voice_attachment_id: voiceAttachment ?? undefined,
             approval_edits: config.approvalEdits?.approved(id, messages.slice(-1)),
             // The server holds the thread's history; it only needs this turn's message.
-            messages: attachmentPrompt(messages.slice(-1)),
+            messages: sanitizeOutboundMessages(attachmentPrompt(messages.slice(-1))),
           },
         };
       },

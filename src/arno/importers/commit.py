@@ -19,7 +19,6 @@ from typing import Any, cast
 from arno.db.conn import Connection
 from arno.importers.balance_plan import plan_balances, restore_account_balance
 from arno.importers.baselines import handle_recompute_baselines
-from arno.importers.categorize import handle_categorize_import
 from arno.importers.checks import opening_is_evidenced
 from arno.importers.reconcile import (
     credit_decision_required,
@@ -240,7 +239,6 @@ async def commit_import(
             rematched=rematched,
         )
     if "already" not in result:
-        spawn(handle_categorize_import(import_id), name=f"categorize-{import_id}")
         spawn(handle_recompute_baselines(), name=f"baselines-{import_id}")
         spawn(handle_pattern_detection(), name=f"patterns-{import_id}")
     return result
@@ -504,11 +502,6 @@ async def _commit(
             """,
             group_ids,
             review,
-            import_id,
-        )
-        await conn.execute(
-            "UPDATE imports SET categorize = $1 WHERE id = $2",
-            {"state": "queued"},
             import_id,
         )
     result = {

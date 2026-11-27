@@ -679,7 +679,7 @@
   .act-list-head,
   .act-move,
   .act-skel-row {
-    grid-template-columns: 80px minmax(0, 1fr) 118px 124px 64px;
+    grid-template-columns: 72px minmax(0, 1fr) 96px 108px 58px;
     gap: 10px;
     padding-right: 12px;
     padding-left: 12px;
@@ -690,7 +690,7 @@
   }
 }
 
-@media (max-width: 620px) {
+@media (max-width: 720px) {
   .act-toolbar {
     padding: 12px;
   }

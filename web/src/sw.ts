@@ -7,6 +7,7 @@ import { cleanupOutdatedCaches, precacheAndRoute } from "workbox-precaching";
 
 type WorkerScope = {
   skipWaiting(): void;
+  clients: { claim(): Promise<void> };
   addEventListener(type: string, handler: (event: Event) => void): void;
 };
 
@@ -29,6 +30,12 @@ type FetchLike = Event & {
 worker.skipWaiting();
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
+
+worker.addEventListener("activate", (event: Event) => {
+  (event as Event & { waitUntil(promise: Promise<unknown>): void }).waitUntil(
+    worker.clients.claim(),
+  );
+});
 
 worker.addEventListener("fetch", (event: Event) => {
   const request = event as FetchLike;

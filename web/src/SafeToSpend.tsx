@@ -24,11 +24,16 @@ export function SafeToSpend({
         {safe.binding === "floor" ? "Floor" : "Obligation"} binds on {formatDate(safe.binding_date)}.
       </p>
       {notes.length > 0 && (
-        <ul className="projection-list" data-testid="safe-to-spend-notes">
-          {notes.map((note) => (
-            <li key={note}>{displayText(note)}</li>
-          ))}
-        </ul>
+        <details className="safe-notes">
+          <summary className="safe-notes-toggle">
+            {notes.length} forecast {notes.length === 1 ? "note" : "notes"}
+          </summary>
+          <ul className="projection-list" data-testid="safe-to-spend-notes">
+            {notes.map((note) => (
+              <li key={note}>{displayText(note)}</li>
+            ))}
+          </ul>
+        </details>
       )}
     </>
   );

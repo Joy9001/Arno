@@ -18,9 +18,7 @@ from fastapi import (
 )
 from pydantic import BaseModel, ConfigDict, Field
 
-from arno.agent.extractor import begin_extraction, unlock_import
 from arno.api.deps import Database, current_session
-from arno.importers.categorize import handle_categorize_import
 from arno.importers.commit import commit_import, reject_import, undo_import
 from arno.importers.pipeline import (
     create_import,
@@ -30,7 +28,7 @@ from arno.importers.pipeline import (
     set_manual_opening,
 )
 from arno.importers.readers import DocError, image_media_type, sniff
-from arno.jobs.background import spawn
+from arno.importers.statements import prepare_import, unlock_import
 from arno.ledger.audit import new_id
 from arno.ledger.errors import ConflictLedgerError, InvalidLedgerError
 
@@ -133,9 +131,10 @@ async def upload_attachment(
     if selected == "statement":
         opened = await create_import(conn, attachment_id=attachment_id)
         payload["import_id"] = opened["id"]
-        # A file already importing keeps its own import; only a new one starts extraction.
         if opened["attachment_id"] == attachment_id:
-            await begin_extraction(conn, opened["id"])
+            payload["status"] = await prepare_import(conn, opened["id"])
+        else:
+            payload["status"] = opened["status"]
     return payload
 
 
@@ -235,14 +234,14 @@ async def import_password(import_id: str, body: PasswordIn, conn: Database) -> d
 
 @router.post("/imports/{import_id}/retry")
 async def import_retry(import_id: str, conn: Database) -> dict[str, Any]:
-    """Read a failed import's stored file again."""
+    """Reset a failed import so chat can read its stored file again."""
     row = await conn.fetchrow("SELECT status FROM imports WHERE id = $1", import_id)
     if row is None:
         raise HTTPException(status_code=404, detail="No such import")
     if row["status"] != "failed":
         raise HTTPException(status_code=409, detail=f"That import is {row['status']}")
     try:
-        await begin_extraction(conn, import_id)
+        await prepare_import(conn, import_id)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return await import_payload(conn, import_id)
@@ -279,24 +278,6 @@ async def import_commit(
     payload = await import_payload(conn, import_id)
     payload["commit"] = result
     return payload
-
-
-@router.post("/imports/{import_id}/categorize")
-async def import_categorize(import_id: str, conn: Database) -> dict[str, Any]:
-    """Run a failed categorization again."""
-    row = await conn.fetchrow(
-        """
-        UPDATE imports SET categorize = $1
-        WHERE id = $2 AND status = 'committed' AND categorize ->> 'state' = 'failed'
-        RETURNING id
-        """,
-        {"state": "queued"},
-        import_id,
-    )
-    if row is None:
-        raise HTTPException(status_code=409, detail="Only a failed categorization can be retried.")
-    spawn(handle_categorize_import(import_id), name=f"categorize-{import_id}")
-    return await import_payload(conn, import_id)
 
 
 @router.post("/imports/{import_id}/reject")

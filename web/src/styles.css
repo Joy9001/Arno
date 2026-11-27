@@ -202,7 +202,12 @@ label {
 
 :where(input:not(.aui-chat *):not(.aui-portal *)),
 :where(select:not(.aui-chat *):not(.aui-portal *)),
-:where(textarea:not(.aui-chat *):not(.aui-portal *)) {
+:where(textarea:not(.aui-chat *):not(.aui-portal *)),
+:where(
+  .aui-chat
+    :is(.panel, .chat-card, .capture-card)
+    :is(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), select, textarea)
+) {
   width: 100%;
   padding: 9px 12px;
   border-radius: var(--radius-sm);
@@ -232,7 +237,10 @@ select {
   background-repeat: no-repeat;
 }
 
-:where(button:not(.aui-chat *):not(.aui-portal *)) {
+:where(button:not(.aui-chat *):not(.aui-portal *)),
+:where(
+  .aui-chat :is(.panel, .chat-card, .capture-card) button:not([data-slot="button"]):not(th button)
+) {
   border: 0;
   border-radius: var(--radius-sm);
   background: var(--blue);
@@ -247,11 +255,17 @@ select {
     opacity 120ms ease;
 }
 
-:where(button:not(.aui-chat *):not(.aui-portal *)):hover {
+:where(button:not(.aui-chat *):not(.aui-portal *)):hover,
+:where(
+  .aui-chat :is(.panel, .chat-card, .capture-card) button:not([data-slot="button"]):not(th button)
+):hover {
   background: var(--blue-hover);
 }
 
-:where(button:not(.aui-chat *):not(.aui-portal *)):disabled {
+:where(button:not(.aui-chat *):not(.aui-portal *)):disabled,
+:where(
+  .aui-chat :is(.panel, .chat-card, .capture-card) button:not([data-slot="button"]):not(th button)
+):disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -1175,6 +1189,10 @@ button.chip.reducible {
   font-size: 14px;
 }
 
+.chat-card > button {
+  margin-top: 8px;
+}
+
 .metric-hero {
   display: grid;
   justify-items: start;
@@ -1584,8 +1602,8 @@ button.citation:hover {
     padding: 8px 12px;
   }
 
-.movement {
-    grid-template-columns: minmax(0, 1fr) auto;
+.split {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .ask-link {

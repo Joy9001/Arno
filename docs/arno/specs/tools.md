@@ -1,6 +1,6 @@
 # Tool contracts
 
-This specification defines the contracts for the agent's tools: three read tools, four write tools,
+This specification defines the contracts for the agent's tools: three read tools, six write tools,
 and web search. For data-model conventions, write tiers, and engine math see
 [data-and-engine.md](data-and-engine.md).
 
@@ -25,7 +25,7 @@ search. Two writes ask for a confirm tap in specific cases
 | Money in | Field names carry units: `project` accepts `*_paise`, and write tools accept `*_rupees` (except `emi_fee_paise` and `min_due_floor_paise` in `update_setup`). Amounts are bounded by `MAX_PAISE` (`9,223,372,036,854,775,807`) |
 | Name resolution | Accounts, payees, and categories resolve by case-insensitive name; movements take IDs. Matching an archived account refuses with that account's name and the active spendable accounts |
 | Validation errors | Unknown or ambiguous names and invalid inputs raise `ModelRetry` listing valid candidates |
-| Unexpected errors | `ToolErrorsToModel` turns an unexpected tool exception into a structured result (`{"status": "error", "tool", "message"}`) the model can explain; daily-cap stops still halt the run. Read tools carry a 60-second timeout |
+| Unexpected errors | `ToolErrorsToModel` turns an unexpected tool exception into a structured result (`{"status": "error", "tool", "message"}`) the model can explain; daily-cap stops still halt the run. Toolsets carry a 120-second timeout |
 | Uncertain commit | When a commit's outcome is unknown (`CommitOutcomeUnknownError`), the write returns `{"status": "outcome_unknown", "committed": "unknown", "message": "..."}` telling the model to ask the user to verify the ledger and never repeat the write |
 | Streamed results | Native tool parts carry computed results. `ToolReturn` metadata carries UI-only payloads such as the daily projection curve and web source previews. |
 | Coverage | `coverage()` inspects committed, non-undone statements; gaps are reported rather than summed as zero |
@@ -133,7 +133,7 @@ needs into the script.
 and `stderr` capped at 20,000 characters. A script prints what it wants to see and writes a
 JSON-serializable value to `result.json` to get it back as `result_json`.
 
-**Logic:** Posts `{code, files, timeout_seconds: 30}` to `{ARNO_SANDBOX_URL}/exec`. Each
+**Logic:** Posts `{code, files, timeout_seconds: 90}` to `{ARNO_SANDBOX_URL}/exec`. Each
 `attachment_id` is read from `attachments` and placed in the script's working directory under its
 own filename. The `sandbox` service runs the script in a fresh directory with no database, no
 network, no clock, and no secrets ([platform.md](platform.md#security-and-threat-model)). A sandbox outage or
@@ -158,7 +158,7 @@ title, URL, and snippet, so the reply cites each claim as `[n]`. A Brave outage 
 
 ## Write tools
 
-The four write tools are direct model calls. Every write returns a card with an `undo_id`.
+The write tools are direct model calls. Ledger writes return a card with an `undo_id`.
 
 ### `record_movements`
 
@@ -313,6 +313,46 @@ conversation when omitted.
 left any row in the group in a different state, and otherwise replays the group's `snapshot` backwards
 in one transaction. An undo is itself a write group, so it can be undone. The card's **Undo** button calls this same service
 over REST.
+
+### `import_statement`
+
+**Tier:** Always instant (staged into `imports` / `statement_lines`; ledger writes wait for your
+**Commit** on the review card).
+
+**Purpose:** Inspects an attached statement and submits extracted rows through the deterministic
+checks (`importers/statements.py`).
+
+**Input:**
+
+```python
+import_statement(
+    import_id: str,
+    script: str | None = None,
+    statement: ExtractedStatement | None = None,
+)
+```
+
+**Output:** On inspect (`script` and `statement` omitted), returns `needs_password` with an Unlock
+`data-card`, `ready_script` with `{attachment_id, filename, kind, pages, preview}`, or
+`ready_vision` with rendered page PNGs (`BinaryContent` in `ToolReturn.content`). On submit
+(`script` or `statement`), returns `{"ok": false, "error": ...}` when a script or balance check
+fails, or `{"ok": true, "import_id", "status", "account", "period", "counts", ...}` with an
+assistant-side `import` `data-card`.
+
+### `categorize_import`
+
+**Tier:** Always instant, with each save recorded as an undoable write group linked to
+`imports.categorize_groups`.
+
+**Purpose:** Applies deterministic category rules and 60-day refund matches on a committed import,
+returns remaining uncategorized payees in batches of up to 50, and saves the main agent's
+classifications.
+
+**Input:** `categorize_import(import_id: str, answers: list[Answer] | None = None)` where each
+`Answer` is `{key, category, confidence: "high" | "low"}`.
+
+**Output:** `{"import_id", "status": "needs_answers" | "done", "categories", "pending_payees",
+"remaining_after_batch", "labeled", "uncategorized"}`.
 
 ---
 

@@ -73,27 +73,21 @@ async def test_delete_statement_file_purges_it(session_client, db):
     assert row["purged_at"] is not None
 
 
-async def test_an_upload_opens_its_import_and_starts_extraction(session_client, db, monkeypatch):
-    started: list[str] = []
-    monkeypatch.setattr(
-        "arno.agent.extractor.spawn", lambda coro, *, name: (coro.close(), started.append(name))
-    )
-
+async def test_an_upload_opens_its_import_without_spawning_extraction(session_client, db):
     upload = session_client.post(
         "/api/attachments", files={"file": ("sbi.csv", sbi_csv(), "text/csv")}
     )
 
     assert upload.status_code == 201, upload.text
+    assert upload.json()["status"] == "parsing"
     import_id = upload.json()["import_id"]
     assert await db.fetchval("SELECT status FROM imports WHERE id = $1", import_id) == "parsing"
-    assert started == [f"extract-{import_id}"]
 
     # The same bytes again land on the same import and start nothing new.
     again = session_client.post(
         "/api/attachments", files={"file": ("sbi.csv", sbi_csv(), "text/csv")}
     )
     assert again.json()["import_id"] == import_id
-    assert len(started) == 1
 
 
 async def test_a_photo_upload_opens_no_import(session_client, db):
@@ -108,21 +102,17 @@ async def test_a_photo_upload_opens_no_import(session_client, db):
 
 
 async def test_a_locked_upload_waits_for_its_password_and_the_right_one_unlocks_it(
-    session_client, db, monkeypatch
+    session_client, db
 ):
-    started: list[str] = []
-    monkeypatch.setattr(
-        "arno.agent.extractor.spawn", lambda coro, *, name: (coro.close(), started.append(name))
-    )
     upload = session_client.post(
         "/api/attachments", files={"file": ("locked.pdf", LOCKED_PDF, "application/pdf")}
     )
     assert upload.status_code == 201, upload.text
+    assert upload.json()["status"] == "needs_password"
     import_id = upload.json()["import_id"]
     assert (
         await db.fetchval("SELECT status FROM imports WHERE id = $1", import_id) == "needs_password"
     )
-    assert started == []
 
     wrong = session_client.post(f"/api/imports/{import_id}/password", json={"password": "0000"})
     assert wrong.status_code == 422
@@ -134,7 +124,6 @@ async def test_a_locked_upload_waits_for_its_password_and_the_right_one_unlocks_
     right = session_client.post(f"/api/imports/{import_id}/password", json={"password": secret})
     assert right.status_code == 200, right.text
     assert right.json()["status"] == "parsing"
-    assert started == [f"extract-{import_id}"]
     row = await db.fetchrow(
         "SELECT a.data, a.unlocked_at, i.* FROM imports i JOIN attachments a "
         "ON a.id = i.attachment_id WHERE i.id = $1",
@@ -151,11 +140,7 @@ async def test_a_locked_upload_waits_for_its_password_and_the_right_one_unlocks_
     assert again.status_code == 409
 
 
-async def test_retry_reads_a_failed_import_again(session_client, db, monkeypatch):
-    started: list[str] = []
-    monkeypatch.setattr(
-        "arno.agent.extractor.spawn", lambda coro, *, name: (coro.close(), started.append(name))
-    )
+async def test_retry_resets_a_failed_import_without_spawning(session_client, db):
     import_id = await helpers.upload(db, sbi_csv())
     assert session_client.post(f"/api/imports/{import_id}/retry").status_code == 409
 
@@ -172,7 +157,6 @@ async def test_retry_reads_a_failed_import_again(session_client, db, monkeypatch
     assert retried.status_code == 200, retried.text
     assert retried.json()["status"] == "parsing"
     assert retried.json()["reason"] is None
-    assert started == [f"extract-{import_id}"]
     assert session_client.post("/api/imports/imp_missing/retry").status_code == 404
 
     await db.execute(

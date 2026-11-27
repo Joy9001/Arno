@@ -328,10 +328,7 @@ async def test_commit_adds_a_visible_equity_adjustment_and_queues_baselines(ledg
         "SELECT * FROM movements WHERE kind = 'adjustment' ORDER BY created_at DESC"
     )
     assert adjustment is not None
-    assert (
-        await ledger.fetchval("SELECT categorize ->> 'state' FROM imports WHERE id = $1", import_id)
-        == "queued"
-    )
+    assert await ledger.fetchval("SELECT categorize FROM imports WHERE id = $1", import_id) is None
 
 
 async def test_a_non_statement_ends_with_a_plain_answer(ledger):
@@ -512,10 +509,7 @@ async def test_commit_books_an_own_account_line_as_a_transfer(ledger):
         "SELECT category_id FROM movement_legs WHERE movement_id = $1", second["id"]
     )
     assert label["category_id"] is None
-    assert (
-        await ledger.fetchval("SELECT categorize ->> 'state' FROM imports WHERE id = $1", import_id)
-        == "queued"
-    )
+    assert await ledger.fetchval("SELECT categorize FROM imports WHERE id = $1", import_id) is None
 
     await undo_import(ledger, import_id)
     account_row = await ledger.fetchrow("SELECT * FROM accounts WHERE id = $1", account["id"])

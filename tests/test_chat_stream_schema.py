@@ -210,3 +210,106 @@ def test_replay_preserves_approval_and_result():
     ]
     assert chunks[-2]["output"] == {"status": "saved"}
     _assert_client_schema(replay)
+
+
+def test_sanitized_run_input_strips_server_envelope_fields() -> None:
+    from pydantic_ai.ui.vercel_ai import VercelAIAdapter
+
+    from arno.api.chat import _sanitized_run_input_bytes
+
+    payload = {
+        "id": "cnv_1",
+        "trigger": "submit-message",
+        "messages": [
+            {
+                "id": "msg_1",
+                "role": "assistant",
+                "parts": [{"type": "text", "text": "Confirm?"}],
+                "trace_id": "7796c891ad82f7b6adecea3935285f82",
+                "server_id": "msg_01a21c88d6f77059914194b8eb8da199",
+            }
+        ],
+    }
+    parsed = VercelAIAdapter.build_run_input(_sanitized_run_input_bytes(payload))
+    assert len(parsed.messages) == 1
+    assert parsed.messages[0].id == "msg_1"
+
+
+async def test_untitled_thread_gets_titled_on_first_message(session_client, demo_ledger):
+    created = session_client.post("/api/threads", json={})
+    assert created.status_code == 201, created.text
+    thread_id = created.json()["id"]
+    assert created.json()["title"] == "New chat"
+
+    with session_client.app.state.agent.override(
+        model=streaming_model(lambda _m, _i: ModelResponse(parts=[TextPart("All good.")]))
+    ):
+        response = session_client.post(
+            "/api/chat",
+            json={
+                "id": thread_id,
+                "trigger": "submit-message",
+                "messages": [
+                    {
+                        "id": "client-title-msg",
+                        "role": "user",
+                        "parts": [{"type": "text", "text": "How much did I spend on food?"}],
+                    }
+                ],
+            },
+        )
+    assert response.status_code == 200, response.text
+
+    listed = session_client.get("/api/threads")
+    assert listed.status_code == 200
+    thread = next(item for item in listed.json()["threads"] if item["id"] == thread_id)
+    assert thread["title"] == "How much did I spend on food?"
+
+
+async def test_save_turn_serializes_datetime_in_tool_return(ledger):
+    from datetime import UTC, date, datetime
+
+    from pydantic_ai.messages import (
+        ModelRequest,
+        ModelResponse,
+        TextPart,
+        ToolCallPart,
+        ToolReturnPart,
+        UserPromptPart,
+    )
+
+    from arno.agent import history as history_mod
+    from arno.db.conn import _encode_json
+
+    now = datetime(2026, 11, 27, 17, 8, 47, tzinfo=UTC)
+    assert '"2026-11-27T17:08:47+00:00"' in _encode_json({"at": now, "day": date(2026, 11, 27)})
+
+    thread = await history_mod.create_thread(ledger, title="Setup")
+    turn_messages = [
+        ModelRequest(parts=[UserPromptPart("Save settings")]),
+        ModelResponse(
+            parts=[ToolCallPart("update_setup", {"entity": "settings"}, tool_call_id="c1")]
+        ),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    "update_setup",
+                    {"status": "saved", "result": {"updated_at": now}},
+                    tool_call_id="c1",
+                )
+            ]
+        ),
+        ModelResponse(parts=[TextPart("Saved.")]),
+    ]
+    saved = await history_mod.save_records(
+        ledger,
+        thread_id=thread["id"],
+        history=[],
+        turn_messages=turn_messages,
+        ending="complete",
+        run_id="run_dt",
+    )
+    assert len(saved["messages"]) == 1
+    row = await ledger.fetchrow("SELECT content FROM messages WHERE id = $1", saved["messages"][0])
+    assert row is not None
+    assert "2026-11-27T17:08:47" in str(row["content"])

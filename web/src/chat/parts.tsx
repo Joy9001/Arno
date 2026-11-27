@@ -24,6 +24,10 @@ import { ImagePreview, ImageRoot, ImageZoom } from "@/components/image";
 import { Button } from "@/components/ui/button";
 import { ToolFallback } from "@/components/tool-fallback.aui";
 import { CaptureCard, NumberFlags } from "./capture-card";
+import { api } from "../api";
+import { formatDate, formatPaise } from "../format";
+import type { Movement } from "../types";
+import { displayText } from "./display-text";
 import { ChatSurfaceContext, chatErrorMessage } from "./surface";
 import { ActionConfirmCard, ActionReceipt, AffordabilityLab, ImportReviewWidget } from "./widgets";
 import { parseProjectionReceipt } from "../projectionReceipt";
@@ -45,12 +49,31 @@ function usePartIndex(): number | null {
 function CardData({ data }: { data: Record<string, unknown> }) {
   const messageId = useMessageId();
   const surface = useContext(ChatSurfaceContext);
+  const parts = useAuiState((state) => state.message.parts);
+  const index = usePartIndex();
   const card = String(data.card ?? "");
   const projection =
     card === "projection" ? parseProjectionReceipt(data) : null;
   if (projection) return <AffordabilityLab seed={projection} />;
-  if (card === "import" && typeof data.import_id === "string")
-    return <ImportReviewWidget importId={data.import_id} />;
+  if (card === "import" && typeof data.import_id === "string") {
+    const importId = data.import_id;
+    const last = parts.findLastIndex(
+      (part) =>
+        part.type === "data" &&
+        part.name === "card" &&
+        typeof part.data === "object" &&
+        part.data !== null &&
+        (part.data as Record<string, unknown>).card === "import" &&
+        (part.data as Record<string, unknown>).import_id === importId,
+    );
+    const lastPart = parts[last];
+    const isLast =
+      index === null
+        ? lastPart?.type === "data" && lastPart.data === data
+        : index === last;
+    if (!isLast) return null;
+    return <ImportReviewWidget importId={importId} />;
+  }
   if (
     [
       "movements_batch",
@@ -129,10 +152,6 @@ function StatementData({
 }: {
   data: { filename?: string; attachment_id?: string; import_id?: string };
 }) {
-  // The upload opened an import; its card polls the status and asks for any password.
-  if (data.import_id) {
-    return <ImportReviewWidget importId={data.import_id} />;
-  }
   return (
     <span className="aui-statement-chip">
       <FileText size={14} strokeWidth={1.8} aria-hidden="true" />
@@ -182,6 +201,92 @@ function prettyToolName(name: string): string {
   return name.replaceAll("_", " ");
 }
 
+const movementPreviewCache = new Map<string, Movement>();
+
+function useMovementPreview(movementId: string | null): Movement | null {
+  const [loaded, setLoaded] = useState<{ id: string; item: Movement } | null>(null);
+  const cached = movementId ? (movementPreviewCache.get(movementId) ?? null) : null;
+
+  useEffect(() => {
+    if (!movementId || movementPreviewCache.has(movementId)) return;
+    let active = true;
+    api<Movement>(`/api/movements/${encodeURIComponent(movementId)}`)
+      .then((item) => {
+        if (!active) return;
+        movementPreviewCache.set(movementId, item);
+        setLoaded({ id: movementId, item });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [movementId]);
+
+  return cached ?? (loaded?.id === movementId ? loaded.item : null);
+}
+
+function formatScope(scope: unknown): string {
+  switch (scope) {
+    case "all":
+      return "All past & future for this payee";
+    case "future":
+      return "This & future for this payee";
+    case "this":
+      return "This row only";
+    default:
+      return String(scope);
+  }
+}
+
+function correctMovementDetails(
+  input: Record<string, unknown>,
+  changes: Record<string, unknown>,
+  movement: Movement | null,
+): { label: string; value: string }[] {
+  const rows: { label: string; value: string }[] = [];
+  if (movement) {
+    const name = displayText(movement.payee_name ?? movement.description);
+    rows.push({
+      label: "Movement",
+      value: `${name} · ${formatPaise(movement.amount_paise)} · ${formatDate(movement.date)}`,
+    });
+  } else if (typeof input.movement_id === "string") {
+    rows.push({ label: "Movement", value: input.movement_id });
+  }
+  if (movement && "category" in changes) {
+    rows.push({
+      label: "Current category",
+      value: displayText(movement.category_name ?? "Uncategorized"),
+    });
+  }
+  for (const [key, val] of Object.entries(changes)) {
+    if (key === "category") {
+      rows.push({ label: "New category", value: String(val) });
+    } else if (key === "payee") {
+      rows.push({ label: "Payee", value: String(val) });
+    } else if (key === "amount_rupees") {
+      rows.push({
+        label: "Amount",
+        value:
+          typeof val === "number" && Number.isFinite(val)
+            ? formatPaise(Math.round(val * 100))
+            : `₹${String(val)}`,
+      });
+    } else if (key === "delete") {
+      rows.push({ label: "Delete", value: val ? "Yes" : "No" });
+    } else {
+      rows.push({
+        label: key.replaceAll("_", " "),
+        value: typeof val === "object" && val !== null ? JSON.stringify(val) : String(val),
+      });
+    }
+  }
+  if (input.scope !== undefined) {
+    rows.push({ label: "Scope", value: formatScope(input.scope) });
+  }
+  return rows;
+}
+
 function approvalDetails(args: unknown): { label: string; value: string }[] {
   if (!args || typeof args !== "object") return [];
   return Object.entries(args as Record<string, unknown>)
@@ -229,12 +334,22 @@ export const ChatToolFallback: ToolCallMessagePartComponent = (props) => {
   const [answering, setAnswering] = useState(false);
   const answeringRef = useRef(false);
 
-  if (
+  const isPendingApproval = Boolean(
     approval &&
-    approval.approved === undefined &&
-    approval.resolution === undefined &&
-    !approval.isAutomatic
-  ) {
+      approval.approved === undefined &&
+      approval.resolution === undefined &&
+      !approval.isAutomatic,
+  );
+  const movementId =
+    isPendingApproval &&
+    toolName === "correct_movement" &&
+    typeof input.movement_id === "string" &&
+    input.movement_id.trim()
+      ? input.movement_id
+      : null;
+  const movement = useMovementPreview(movementId);
+
+  if (isPendingApproval) {
     const answer = async (approved: boolean) => {
       // A double click must not queue a second continuation.
       if (answeringRef.current) return;
@@ -286,23 +401,44 @@ export const ChatToolFallback: ToolCallMessagePartComponent = (props) => {
       }
     };
 
+    const effectiveChanges = categoryEditable ? { ...changes, category } : changes;
+    const details =
+      toolName === "correct_movement"
+        ? correctMovementDetails(input, effectiveChanges, movement)
+        : approvalDetails({
+            ...input,
+            ...(floorEditable
+              ? { data: { ...data, floor_rupees: floor } }
+              : {}),
+          });
+    const movementLabel = movement
+      ? displayText(movement.payee_name ?? movement.description)
+      : null;
+    const subtitle =
+      approval?.prompt ??
+      (toolName === "correct_movement" && movementLabel && input.scope === "all"
+        ? `Updates all past & future rows for ${movementLabel}`
+        : toolName === "correct_movement" && movementLabel && input.scope === "future"
+          ? `Updates this & future rows for ${movementLabel}`
+          : "This tool changes your records");
+
     return (
       <div className="flex flex-col gap-1.5">
         {categoryEditable && (
-          <label className="text-sm">
-            Category
+          <label className="flex max-w-sm items-center gap-2 text-xs text-muted-foreground">
+            <span>Category</span>
             <input
-              className="ml-2 rounded border border-white/20 bg-transparent p-2"
+              className="min-w-0 flex-1 rounded-lg border border-white/15 bg-black/25 px-2.5 py-1.5 text-sm text-foreground"
               value={category}
               onChange={(event) => setCategory(event.target.value)}
             />
           </label>
         )}
         {floorEditable && (
-          <label className="text-sm">
-            Floor (₹)
+          <label className="flex max-w-sm items-center gap-2 text-xs text-muted-foreground">
+            <span>Floor (₹)</span>
             <input
-              className="ml-2 rounded border border-white/20 bg-transparent p-2"
+              className="min-w-0 flex-1 rounded-lg border border-white/15 bg-black/25 px-2.5 py-1.5 text-sm text-foreground"
               inputMode="decimal"
               value={floor}
               onChange={(event) => setFloor(event.target.value)}
@@ -313,15 +449,9 @@ export const ChatToolFallback: ToolCallMessagePartComponent = (props) => {
           state="request"
           icon={<Flag className="size-4" />}
           title={`Confirm ${prettyToolName(toolName)}`}
-          subtitle={approval.prompt ?? "This tool changes your records"}
+          subtitle={subtitle}
           description="Review this request before allowing the tool to run."
-          details={approvalDetails({
-            ...input,
-            ...(categoryEditable ? { changes: { ...changes, category } } : {}),
-            ...(floorEditable
-              ? { data: { ...data, floor_rupees: floor } }
-              : {}),
-          })}
+          details={details}
           busy={answering}
           allowOnceLabel={answering ? "Confirming…" : "Confirm"}
           denyLabel="Cancel"

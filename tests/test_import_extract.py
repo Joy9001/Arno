@@ -1,24 +1,20 @@
-"""Statement extraction: routing, the vision path, the script path, and what the host does next."""
+"""Statement extraction: inspect_import, submit_import, and main-agent import_statement tool."""
 
 from __future__ import annotations
 
+import io
+import zipfile
 from datetime import date
+from pathlib import Path
 
-import pytest
-from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
 
-from arno.agent.extractor import (
-    Refused,
-    handle_extract_import,
-    image_agent,
-    route,
-    script_agent,
-)
+from arno.agent.builder import build_agent
+from arno.agent.deps import AgentDeps
 from arno.importers.checks import OPENING_MISSING
 from arno.importers.extract import ExtractedAccount, ExtractedRow, ExtractedStatement, names_account
-from arno.importers.pipeline import create_import
-from arno.jobs import loop
+from arno.importers.statements import inspect_import, prepare_import, submit_import
 from arno.ledger.accounts import create_account
 from arno.tools import sandbox as sandbox_tools
 from tests.fixtures import import_helpers as helpers
@@ -39,201 +35,6 @@ def _statement(*, closing: int = 55_000, **extra) -> ExtractedStatement:
             )
         ],
         **extra,
-    )
-
-
-def _answer(statement: ExtractedStatement):
-    def respond(info) -> ModelResponse:
-        return ModelResponse(
-            parts=[ToolCallPart(info.output_tools[0].name, statement.model_dump())]
-        )
-
-    return respond
-
-
-async def _bank(conn) -> dict:
-    return await helpers.bank(conn)
-
-
-async def _image_import(conn, account: dict | None = None) -> str:
-    attachment_id = await helpers.attachment(conn, PNG, name="page.png", content_type="image/png")
-    row = await create_import(
-        conn, attachment_id=attachment_id, account_id=account["id"] if account else None
-    )
-    return row["id"]
-
-
-def test_routing_sends_images_and_short_or_scanned_pdfs_to_vision_and_the_rest_to_a_script():
-    assert route("image") == "image"
-    assert route("pdf", pages=5, text_pages=5) == "image"
-    assert route("pdf", pages=6, text_pages=6) == "script"
-    assert route("pdf", pages=9, text_pages=0) == "image"
-    for kind in ("xlsx", "xls", "ods", "text", "html", "ofx"):
-        assert route(kind) == "script"
-
-
-def test_routing_refuses_what_neither_path_can_read():
-    for call in (
-        lambda: route("pdf", pages=151, text_pages=151),
-        lambda: route("pdf", pages=13, text_pages=0),
-        lambda: route("doc"),
-    ):
-        with pytest.raises(Refused):
-            call()
-
-
-async def test_a_statement_image_is_read_in_one_vision_call(ledger):
-    account = await _bank(ledger)
-    import_id = await _image_import(ledger, account)
-    calls: list[int] = []
-
-    def respond(messages, info) -> ModelResponse:
-        calls.append(len(messages))
-        return _answer(_statement())(info)
-
-    with image_agent.override(model=FunctionModel(respond)):
-        await handle_extract_import(import_id)
-
-    assert calls == [1]
-    detail = await ledger.fetchrow("SELECT * FROM imports WHERE id = $1", import_id)
-    assert detail["status"] == "review", detail["reason"]
-    assert detail["check_status"] == "VERIFIED"
-    assert (
-        await ledger.fetchval(
-            "SELECT count(*) FROM statement_lines WHERE import_id = $1", import_id
-        )
-        == 1
-    )
-    # The run is logged against the vision role.
-    assert await ledger.fetchval("SELECT count(*) FROM llm_usage WHERE role = 'vision'") == 1
-
-
-async def test_an_unset_vision_role_fails_the_image_path_with_what_to_set(ledger, monkeypatch):
-    monkeypatch.delenv("VISION_BASE_URL", raising=False)
-    import_id = await _image_import(ledger, await _bank(ledger))
-
-    await handle_extract_import(import_id)
-
-    row = await ledger.fetchrow("SELECT status, reason FROM imports WHERE id = $1", import_id)
-    assert row["status"] == "failed"
-    assert "VISION_BASE_URL" in row["reason"]
-
-
-async def test_a_failed_check_is_retried_once_with_its_reason(ledger):
-    account = await _bank(ledger)
-    import_id = await _image_import(ledger, account)
-    prompts: list[str] = []
-
-    def respond(messages, info) -> ModelResponse:
-        prompts.append(str(messages[-1]))
-        wrong = len(prompts) == 1
-        return _answer(_statement(closing=99_999 if wrong else 55_000))(info)
-
-    with image_agent.override(model=FunctionModel(respond)):
-        await handle_extract_import(import_id)
-
-    assert len(prompts) == 2
-    assert "check on your reading failed" in prompts[1]
-    assert "₹999.99" in prompts[1]
-    assert await ledger.fetchval("SELECT status FROM imports WHERE id = $1", import_id) == "review"
-
-
-async def test_a_second_failed_check_fails_the_import_with_the_reason(ledger):
-    account = await _bank(ledger)
-    import_id = await _image_import(ledger, account)
-
-    with image_agent.override(model=FunctionModel(lambda m, i: _answer(_statement(closing=1))(i))):
-        await handle_extract_import(import_id)
-
-    row = await ledger.fetchrow("SELECT status, reason FROM imports WHERE id = $1", import_id)
-    assert row["status"] == "failed"
-    assert "closing" in row["reason"]
-    assert await ledger.fetchval("SELECT count(*) FROM statement_lines") == 0
-
-
-async def test_a_missing_opening_parks_with_the_rows_kept_and_is_not_retried(ledger):
-    card = await helpers.card(ledger)
-    import_id = await _image_import(ledger, card)
-    calls: list[int] = []
-    statement = ExtractedStatement(
-        account=ExtractedAccount(name="Slice card", institution="Slice"),
-        closing=-142_800,
-        period_start="2026-04-01",
-        period_end="2026-04-30",
-        rows=[ExtractedRow(date="2026-04-01", description="BLINKIT", debit=42_800)],
-    )
-
-    def respond(messages, info) -> ModelResponse:
-        calls.append(1)
-        return _answer(statement)(info)
-
-    with image_agent.override(model=FunctionModel(respond)):
-        await handle_extract_import(import_id)
-
-    assert calls == [1]
-    row = await ledger.fetchrow("SELECT status, reason FROM imports WHERE id = $1", import_id)
-    assert (row["status"], row["reason"]) == ("needs_input", OPENING_MISSING)
-    assert await ledger.fetchval("SELECT count(*) FROM statement_lines") == 1
-
-
-async def test_a_document_that_is_not_a_statement_ends_plainly(ledger):
-    import_id = await _image_import(ledger)
-
-    with image_agent.override(
-        model=FunctionModel(lambda m, i: _answer(ExtractedStatement(is_statement=False))(i))
-    ):
-        await handle_extract_import(import_id)
-
-    row = await ledger.fetchrow("SELECT status, reason FROM imports WHERE id = $1", import_id)
-    assert row["status"] == "not_a_statement"
-    assert "isn't a statement" in row["reason"]
-
-
-async def test_a_model_error_fails_the_import_with_a_plain_reason(ledger):
-    import_id = await _image_import(ledger)
-
-    def broken(messages, info):
-        raise RuntimeError("provider exploded with secret details")
-
-    with image_agent.override(model=FunctionModel(broken)):
-        await handle_extract_import(import_id)
-
-    row = await ledger.fetchrow("SELECT status, reason FROM imports WHERE id = $1", import_id)
-    assert row["status"] == "failed"
-    assert "could not read this statement" in row["reason"]
-    assert "secret" not in row["reason"]
-
-
-async def test_the_daily_limit_fails_the_import_before_any_model_call(ledger):
-    import_id = await _image_import(ledger)
-    await ledger.execute(
-        "INSERT INTO llm_usage (role, model, input_tokens, output_tokens, usd)"
-        " VALUES ('chat', 'm', 0, 0, 25)"
-    )
-
-    def never(messages, info):
-        raise AssertionError("the limit must stop the request")
-
-    with image_agent.override(model=FunctionModel(never)):
-        await handle_extract_import(import_id)
-
-    row = await ledger.fetchrow("SELECT status, reason FROM imports WHERE id = $1", import_id)
-    assert row["status"] == "failed"
-    assert "daily spend limit" in row["reason"]
-
-
-async def test_a_rejected_import_is_left_alone(ledger):
-    import_id = await _image_import(ledger)
-    await ledger.execute("UPDATE imports SET status = 'rejected' WHERE id = $1", import_id)
-
-    def never(messages, info):
-        raise AssertionError("a rejected import is not read")
-
-    with image_agent.override(model=FunctionModel(never)):
-        await handle_extract_import(import_id)
-
-    assert (
-        await ledger.fetchval("SELECT status FROM imports WHERE id = $1", import_id) == "rejected"
     )
 
 
@@ -260,9 +61,61 @@ def _sandbox(monkeypatch, handler) -> list[str]:
     return seen
 
 
-async def test_a_script_is_run_by_the_host_and_a_failed_check_sends_the_model_back(
-    ledger, monkeypatch
-):
+async def test_inspect_routes_images_to_vision_and_csv_to_script(ledger):
+    att_img = await helpers.attachment(ledger, PNG, name="page.png", content_type="image/png")
+    from arno.importers.pipeline import create_import
+
+    imp_img = (await create_import(ledger, attachment_id=att_img))["id"]
+    res_img = await inspect_import(ledger, imp_img)
+    assert res_img["ok"] is True
+    assert res_img["status"] == "ready_vision"
+    assert res_img["_images"] == [(PNG, "image/png")]
+
+    imp_csv = await helpers.upload(ledger, sbi_csv())
+    res_csv = await inspect_import(ledger, imp_csv)
+    assert res_csv["ok"] is True
+    assert res_csv["status"] == "ready_script"
+    assert res_csv["attachment_id"].startswith("att_")
+    assert "preview" in res_csv
+
+
+async def test_inspect_locked_pdf_sets_needs_password_and_returns_card(ledger):
+    locked = (Path(__file__).parent / "fixtures" / "locked-1234.pdf").read_bytes()
+    import_id = await helpers.upload(ledger, locked, name="locked.pdf")
+
+    assert await prepare_import(ledger, import_id) == "needs_password"
+    res = await inspect_import(ledger, import_id)
+    assert res["ok"] is True
+    assert res["status"] == "needs_password"
+    assert res["card"] == {"card": "import", "import_id": import_id}
+
+
+async def test_a_zip_of_one_statement_is_unwrapped_and_several_are_refused(ledger):
+    def archive(*names: str) -> bytes:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as bundle:
+            for name in names:
+                bundle.writestr(name, sbi_csv())
+        return buffer.getvalue()
+
+    many = await helpers.upload(ledger, archive("a.csv", "b.csv"), name="both.zip")
+    res_many = await inspect_import(ledger, many)
+    assert res_many["ok"] is False
+    assert "one statement at a time" in res_many["error"]
+    assert await ledger.fetchval("SELECT status FROM imports WHERE id = $1", many) == "failed"
+
+    one = await helpers.upload(ledger, archive("only.csv"), name="one.zip")
+    res_one = await inspect_import(ledger, one)
+    assert res_one["ok"] is True
+    assert res_one["status"] == "ready_script"
+    stored = await ledger.fetchval(
+        "SELECT a.data FROM imports i JOIN attachments a ON a.id = i.attachment_id WHERE i.id = $1",
+        one,
+    )
+    assert bytes(stored) == sbi_csv()
+
+
+async def test_submit_import_runs_script_and_returns_errors_to_agent(ledger, monkeypatch):
     account = await create_account(
         ledger,
         kind="bank",
@@ -278,126 +131,161 @@ async def test_a_script_is_run_by_the_host_and_a_failed_check_sends_the_model_ba
     import_id = await helpers.upload(ledger, data, account_id=account["id"])
     seen = _sandbox(
         monkeypatch,
-        lambda code: {
-            "ok": True,
-            "stdout": "header at row 5",
-            "stderr": "",
-            "result_json": {"GOOD": good, "BAD": bad}[code].model_dump(mode="json")
-            if code in ("GOOD", "BAD")
-            else None,
-        },
+        lambda code: (
+            {
+                "ok": False,
+                "stdout": "",
+                "stderr": "Traceback: boom",
+                "result_json": None,
+            }
+            if code == "ERR"
+            else {
+                "ok": True,
+                "stdout": "",
+                "stderr": "",
+                "result_json": {"GOOD": good, "BAD": bad}[code].model_dump(mode="json"),
+            }
+        ),
     )
-    retries: list[str] = []
 
-    def explore(info) -> ModelResponse:
-        return ModelResponse(parts=[ToolCallPart("run_python", {"code": "print(open)"})])
+    err_res = await submit_import(
+        ledger, import_id, script="ERR", sandbox_url="http://sandbox:8001"
+    )
+    assert err_res["ok"] is False
+    assert "boom" in err_res["error"]
 
-    def submit(script: str):
-        def respond(info) -> ModelResponse:
-            return ModelResponse(
-                parts=[ToolCallPart(info.output_tools[0].name, {"script": script})]
-            )
+    bad_res = await submit_import(
+        ledger, import_id, script="BAD", sandbox_url="http://sandbox:8001"
+    )
+    assert bad_res["ok"] is False
+    assert "Balance check failed" in bad_res["error"]
+    assert await ledger.fetchval("SELECT status FROM imports WHERE id = $1", import_id) == "parsing"
 
-        return respond
-
-    steps = [explore, submit("BAD"), submit("GOOD")]
-
-    def spy(messages, info):
-        retries.append(str(messages[-1]))
-        return steps[len(retries) - 1](info)
-
-    with script_agent.override(model=FunctionModel(spy)):
-        await handle_extract_import(import_id)
-
-    assert seen == ["print(open)", "BAD", "GOOD"]
-    # The model saw the reason the checks gave, not the rows.
-    assert "The checks failed" in retries[2]
-    assert "closing" in retries[2]
-    row = await ledger.fetchrow("SELECT status, reason FROM imports WHERE id = $1", import_id)
-    assert row["status"] == "review", row["reason"]
+    ok_res = await submit_import(
+        ledger, import_id, script="GOOD", sandbox_url="http://sandbox:8001"
+    )
+    assert ok_res["ok"] is True
+    assert ok_res["status"] == "review"
+    assert ok_res["card"] == {"card": "import", "import_id": import_id}
+    assert seen == ["ERR", "BAD", "GOOD"]
     assert await ledger.fetchval("SELECT count(*) FROM statement_lines") == 3
-    assert await ledger.fetchval("SELECT count(*) FROM llm_usage WHERE role = 'parse'") == 3
 
 
-async def test_a_script_that_never_passes_fails_the_import_with_the_last_reason(
-    ledger, monkeypatch
-):
-    account = await _bank(ledger)
-    import_id = await helpers.upload(ledger, sbi_csv(), account_id=account["id"])
+async def test_submit_vision_missing_opening_parks_and_non_statement_ends(ledger):
+    card = await helpers.card(ledger)
+    att_id = await helpers.attachment(ledger, PNG, name="page.png", content_type="image/png")
+    from arno.importers.pipeline import create_import
+
+    import_id = (await create_import(ledger, attachment_id=att_id, account_id=card["id"]))["id"]
+    stmt = ExtractedStatement(
+        account=ExtractedAccount(name="Slice card", institution="Slice"),
+        closing=-142_800,
+        period_start="2026-04-01",
+        period_end="2026-04-30",
+        rows=[ExtractedRow(date="2026-04-01", description="BLINKIT", debit=42_800)],
+    )
+    res = await submit_import(ledger, import_id, statement=stmt, sandbox_url="http://sandbox:8001")
+    assert res["ok"] is True
+    assert res["status"] == "needs_input"
+    assert res["reason"] == OPENING_MISSING
+    assert res["card"] == {"card": "import", "import_id": import_id}
+    assert await ledger.fetchval("SELECT count(*) FROM statement_lines") == 1
+
+    att_other = await helpers.attachment(ledger, PNG, name="slip.png", content_type="image/png")
+    other_id = (await create_import(ledger, attachment_id=att_other))["id"]
+    non_stmt = await submit_import(
+        ledger,
+        other_id,
+        statement=ExtractedStatement(is_statement=False),
+        sandbox_url="http://sandbox:8001",
+    )
+    assert non_stmt["ok"] is True
+    assert non_stmt["status"] == "not_a_statement"
+    assert "card" not in non_stmt
+
+
+async def test_submit_import_missing_account_returns_error_then_accepts_account_id(ledger):
+    att_id = await helpers.attachment(ledger, PNG, name="sbi.png", content_type="image/png")
+    from arno.importers.pipeline import create_import
+
+    import_id = (await create_import(ledger, attachment_id=att_id))["id"]
+    stmt = ExtractedStatement(
+        account=ExtractedAccount(name="SBI Savings", institution="SBI"),
+        opening=100_000,
+        closing=120_000,
+        period_start="2026-04-01",
+        period_end="2026-04-30",
+        rows=[ExtractedRow(date="2026-04-05", description="SALARY", credit=20_000)],
+    )
+    missing = await submit_import(
+        ledger, import_id, statement=stmt, sandbox_url="http://sandbox:8001"
+    )
+    assert missing["ok"] is False
+    assert "account_id" in missing["error"]
+    assert "card" not in missing
+    assert await ledger.fetchval("SELECT status FROM imports WHERE id = $1", import_id) == "parsing"
+
+    account = await create_account(
+        ledger, kind="bank", name="SBI Savings", institution="SBI", last4="1234"
+    )
+    ok = await submit_import(
+        ledger,
+        import_id,
+        statement=stmt,
+        account_id=account["id"],
+        sandbox_url="http://sandbox:8001",
+    )
+    assert ok["ok"] is True
+    assert ok["status"] == "review"
+    assert ok["card"] == {"card": "import", "import_id": import_id}
+
+
+async def test_main_agent_drives_import_statement_tool(ledger, monkeypatch):
+    account = await create_account(
+        ledger,
+        kind="bank",
+        name="SBI savings",
+        institution="SBI",
+        last4="6789",
+        opening_balance_paise=24567890,
+        opening_balance_as_of=date(2026, 3, 31),
+    )
+    data = sbi_csv()
+    good = statement_from_csv(data, **helpers.PROFILES["sbi"])
+    import_id = await helpers.upload(ledger, data, account_id=account["id"])
     _sandbox(
         monkeypatch,
-        lambda code: {"ok": False, "stdout": "", "stderr": "Traceback: boom", "result_json": None},
+        lambda code: {
+            "ok": True,
+            "stdout": "",
+            "stderr": "",
+            "result_json": good.model_dump(mode="json"),
+        },
     )
 
-    def submit(info) -> ModelResponse:
-        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {"script": "x"})])
+    def script(messages, info) -> ModelResponse:
+        del info
+        returns = [
+            part
+            for msg in messages
+            for part in getattr(msg, "parts", [])
+            if isinstance(part, ToolReturnPart) and part.tool_name == "import_statement"
+        ]
+        if not returns:
+            return ModelResponse(parts=[ToolCallPart("import_statement", {"import_id": import_id})])
+        if len(returns) == 1:
+            return ModelResponse(
+                parts=[ToolCallPart("import_statement", {"import_id": import_id, "script": "GOOD"})]
+            )
+        return ModelResponse(parts=[TextPart("Ready for review.")])
 
-    with script_agent.override(model=FunctionModel(lambda m, i: submit(i))):
-        await handle_extract_import(import_id)
-
-    row = await ledger.fetchrow("SELECT status, reason FROM imports WHERE id = $1", import_id)
-    assert row["status"] == "failed"
-    assert "did not pass the checks" in row["reason"]
-    assert "boom" in row["reason"]
-
-
-async def test_a_locked_file_goes_back_to_waiting_for_its_password(ledger):
-    from pathlib import Path
-
-    locked = (Path(__file__).parent / "fixtures" / "locked-1234.pdf").read_bytes()
-    import_id = await helpers.upload(ledger, locked, name="locked.pdf")
-
-    await handle_extract_import(import_id)
-
-    assert (
-        await ledger.fetchval("SELECT status FROM imports WHERE id = $1", import_id)
-        == "needs_password"
+    agent = build_agent(model=FunctionModel(script))
+    await agent.run(
+        f"Import statement {import_id}.",
+        deps=AgentDeps(conversation_id="cnv_imp"),
     )
 
-
-async def test_a_zip_of_one_statement_is_unwrapped_and_several_are_refused(ledger):
-    import io
-    import zipfile
-
-    def archive(*names: str) -> bytes:
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w") as bundle:
-            for name in names:
-                bundle.writestr(name, sbi_csv())
-        return buffer.getvalue()
-
-    many = await helpers.upload(ledger, archive("a.csv", "b.csv"), name="both.zip")
-    await handle_extract_import(many)
-    row = await ledger.fetchrow("SELECT status, reason FROM imports WHERE id = $1", many)
-    assert row["status"] == "failed"
-    assert "one statement at a time" in row["reason"]
-
-    one = await helpers.upload(ledger, archive("only.csv"), name="one.zip")
-
-    def stop(messages, info):
-        raise RuntimeError("stop after the unwrap")
-
-    with script_agent.override(model=FunctionModel(stop)):
-        await handle_extract_import(one)
-    stored = await ledger.fetchval(
-        "SELECT a.data FROM imports i JOIN attachments a ON a.id = i.attachment_id WHERE i.id = $1",
-        one,
-    )
-    assert bytes(stored) == sbi_csv()
-
-
-async def test_boot_recovery_respawns_reading_for_imports_left_in_parsing(ledger, monkeypatch):
-    waiting = await helpers.upload(ledger, sbi_csv())
-    locked = await helpers.upload(ledger, sbi_csv() + b"\n", name="other.csv")
-    await ledger.execute("UPDATE imports SET status = 'needs_password' WHERE id = $1", locked)
-    done = await helpers.upload(ledger, sbi_csv() + b"\n\n", name="third.csv")
-    await ledger.execute("UPDATE imports SET status = 'review' WHERE id = $1", done)
-    spawned: list[str] = []
-    monkeypatch.setattr(loop, "spawn", lambda coro, *, name: (coro.close(), spawned.append(name)))
-
-    assert await loop.recover() == 1
-
-    assert spawned == [f"extract-{waiting}"]
+    assert await ledger.fetchval("SELECT status FROM imports WHERE id = $1", import_id) == "review"
 
 
 def test_a_line_names_an_account_by_its_name_or_last_four_but_not_a_bank_code_alone():

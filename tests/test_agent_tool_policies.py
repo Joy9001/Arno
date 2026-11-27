@@ -981,7 +981,14 @@ async def test_the_tool_descriptions_name_their_shapes():
     reads = await build_read_toolset().get_tools(ctx)
     writes = await build_write_toolset().get_tools(ctx)
     assert sorted(reads) == ["project", "run_python", "run_query"]
-    assert sorted(writes) == ["correct_movement", "record_movements", "undo", "update_setup"]
+    assert sorted(writes) == [
+        "categorize_import",
+        "correct_movement",
+        "import_statement",
+        "record_movements",
+        "undo",
+        "update_setup",
+    ]
     assert "v_legs" in str(reads["run_query"].tool_def.description)
     assert "credit is -500" in str(writes["update_setup"].tool_def.description)
     assert "Unknown shop" in str(writes["record_movements"].tool_def.description)

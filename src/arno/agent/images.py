@@ -42,23 +42,30 @@ def format_image_markers(photos: Sequence[Mapping[str, str]]) -> str:
     return "\n".join(lines)
 
 
-def with_photos(
+def format_statement_markers(statements: Sequence[Mapping[str, Any]]) -> str:
+    """Format compact, text-safe markers for attached statements on a user turn."""
+    lines: list[str] = []
+    for item in statements:
+        meta = [
+            _safe_filename(str(item.get("filename") or "statement")),
+            *([f"import_id={item['import_id']}"] if item.get("import_id") else []),
+            *([f"status={item['status']}"] if item.get("status") else []),
+        ]
+        lines.append(f"[Attached statement: {item['attachment_id']} ({', '.join(meta)})]")
+    return "\n".join(lines)
+
+
+def _with_markers(
     run_input: Any,
-    photos: Sequence[Mapping[str, str]],
+    markers: str,
     *,
     fallback_text: str | None = None,
 ) -> Any:
-    """Attach image markers onto the last user message as a single `TextUIPart`.
-
-    Combining existing `TextUIPart` texts with the image markers into one `TextUIPart` guarantees
-    `VercelAIAdapter.load_messages` produces a `str` `UserPromptPart.content` so `InputGuardrail`
-    can redact user-typed secrets without raising on a list prompt.
-    """
+    """Attach text markers onto the last user message as a single `TextUIPart`."""
     from pydantic_ai.ui.vercel_ai.request_types import TextUIPart
 
-    if not photos:
+    if not markers:
         return run_input
-    markers = format_image_markers(photos)
     messages = list(run_input.messages)
     for index in range(len(messages) - 1, -1, -1):
         message = messages[index]
@@ -84,6 +91,32 @@ def with_photos(
         messages[index] = message.model_copy(update={"parts": new_parts})
         return run_input.model_copy(update={"messages": messages})
     return run_input
+
+
+def with_photos(
+    run_input: Any,
+    photos: Sequence[Mapping[str, str]],
+    *,
+    fallback_text: str | None = None,
+) -> Any:
+    """Attach image markers onto the last user message as a single `TextUIPart`."""
+    if not photos:
+        return run_input
+    return _with_markers(run_input, format_image_markers(photos), fallback_text=fallback_text)
+
+
+def with_statements(
+    run_input: Any,
+    statements: Sequence[Mapping[str, Any]],
+    *,
+    fallback_text: str | None = None,
+) -> Any:
+    """Attach statement markers onto the last user message as a single `TextUIPart`."""
+    if not statements:
+        return run_input
+    return _with_markers(
+        run_input, format_statement_markers(statements), fallback_text=fallback_text
+    )
 
 
 def extract_image_refs(
@@ -193,5 +226,7 @@ __all__ = [
     "ImageAttachments",
     "extract_image_refs",
     "format_image_markers",
+    "format_statement_markers",
     "with_photos",
+    "with_statements",
 ]

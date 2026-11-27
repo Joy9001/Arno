@@ -1,19 +1,20 @@
-# An import passes the checks before review
+# The main agent drives every import through code checks
 
-**What it shows:** How a statement becomes ledger rows. An upload is stored, opens an import card,
-and is unlocked on the spot if you give the card its password. Extraction turns the file into rows:
-one vision call for images and short PDFs, or a script the host runs in the sandbox for
-spreadsheets, text formats, and long PDFs. The rows go to the checks, which are code. A failed
-check goes back to extraction once with its reason. A pass goes to the review screen. Nothing is
-saved for next month: the next statement is read the same way.
+**What it shows:** How a statement becomes ledger rows. An upload stores the file and opens an
+import record, while the user message shows only a compact file chip. The main agent inspects the
+file with `import_statement`: if locked, it returns an Unlock card in the assistant reply that
+auto-continues chat once unlocked; for digital PDFs, CSVs, and spreadsheets, it inspects and parses
+the file with `run_python` and submits a script; for photos and scanned PDFs, it reads the returned
+page images directly. Deterministic checks gate every submission, returning failures directly to the
+main agent to fix. Passing rows move to the assistant-side review card, and your commit writes the
+ledger and auto-continues chat to categorize.
 
 **Diagram type:** Flowchart. No semantic pattern matched.
 
-**What the budget forced out:** Reading the file and the password card are in
-[`../specs/import.md`](../specs/import.md). "Status" covers the progress and result the import card
-shows. 6 nodes, 7 arrows; the accent marks the import card and extraction.
+**What the budget forced out:** File sniffing, ZIP unwrapping, and account/opening resolution are in
+[`../specs/import.md`](../specs/import.md). 5 nodes, 5 arrows; the accent marks the main agent.
 
-![An import passes the checks before review](./sd-import-pipeline.png)
+![The main agent drives every import through code checks](./sd-import-pipeline.png)
 
 **Source:** `sd-import-pipeline.html` (diagram-design skill, default skin, minimal light,
 doc-inline preset).

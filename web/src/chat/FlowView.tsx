@@ -38,6 +38,7 @@ type Part = {
   args?: unknown;
   input?: unknown;
   result?: unknown;
+  isError?: boolean;
   status?: { type?: string };
   name?: string;
   data?: unknown;
@@ -130,7 +131,15 @@ function receiptFromPart(part: Part): ProjectionPayload | null {
 function toolOf(part: Part): Omit<FlowStep, "id"> | null {
   const name = part.type === "tool-call" ? (part.toolName ?? null) : part.type.startsWith("tool-") ? part.type.slice(5) : null;
   if (!name) return null;
-  const failed = part.status?.type === "incomplete" || part.status?.type === "requires-action";
+  const res = isRecord(part.result) ? part.result : null;
+  const failed =
+    part.status?.type === "incomplete" ||
+    part.status?.type === "requires-action" ||
+    part.isError === true ||
+    (res !== null &&
+      (res.ok === false ||
+        res.status === "error" ||
+        (typeof res.error === "string" && res.error.trim().length > 0)));
   return {
     toolName: name,
     args: part.args ?? part.input,

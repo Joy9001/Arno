@@ -6,6 +6,7 @@ import {
   VoiceAttachments,
   createHistoryAdapter,
   createThreadListAdapter,
+  sanitizeOutboundMessages,
   stopChatRun,
 } from "./runtime";
 import type { StreamCheckpoints } from "./streams";
@@ -202,5 +203,25 @@ describe("stored assistant replies", () => {
     // The AI SDK merges consecutive assistant messages by default; a wake
     // turn's answer then folds into the next message's activity panel.
     expect(CHAT_JOIN_STRATEGY).toBe("none");
+  });
+
+  it("strips server_id and trace_id before sending reloaded messages back to /api/chat", () => {
+    const dirty = {
+      id: "msg_ui",
+      role: "assistant",
+      parts: [{ type: "text", text: "Confirm?" }],
+      metadata: { custom: { server_id: "msg_db" } },
+      server_id: "msg_db",
+      trace_id: "7796c891ad82f7b6adecea3935285f82",
+    } as unknown as Parameters<typeof sanitizeOutboundMessages>[0][number];
+
+    expect(sanitizeOutboundMessages([dirty])).toEqual([
+      {
+        id: "msg_ui",
+        role: "assistant",
+        parts: [{ type: "text", text: "Confirm?" }],
+        metadata: { custom: { server_id: "msg_db" } },
+      },
+    ]);
   });
 });

@@ -341,7 +341,7 @@ type AssistantProps = {
   seed?: { id: number; text: string; send?: boolean } | null;
   focusSignal?: number;
   onSeedConsumed?: () => void;
-  attachments?: { id: number; files: File[] } | null;
+  attachments?: { id: number; files: File[]; send?: boolean } | null;
   onAttachmentsConsumed?: () => void;
   onClose?: () => void;
   onActivity?: () => void;
@@ -629,7 +629,7 @@ type ChatShellProps = {
   seed?: { id: number; text: string; send?: boolean } | null;
   focusSignal?: number;
   onSeedConsumed?: () => void;
-  attachments?: { id: number; files: File[] } | null;
+  attachments?: { id: number; files: File[]; send?: boolean } | null;
   onAttachmentsConsumed?: () => void;
   onClose?: () => void;
   onActivity?: () => void;
@@ -694,6 +694,7 @@ function ChatShell({
   const [query, setQuery] = useState("");
   const [listError, setListError] = useState<string | null>(null);
   const pendingPhoto = useRef(new Map<string, File>());
+  const pendingSends = useRef<string[]>([]);
   const staleThreads = useRef(new Set<string>());
   const sharedFor = useRef<string | null>(null);
   const focusedToken = useRef<number | null>(null);
@@ -793,18 +794,34 @@ function ChatShell({
   }, [chatFocus, view, messageCount]);
 
   useEffect(() => {
+    pendingSends.current = [];
+  }, [threadId]);
+
+  useEffect(() => {
     if (!seed?.text) return;
-    aui.composer.setText(seed.text);
     onSeedConsumed?.();
     if (seed.send) {
+      if (aui.thread.getState().isRunning) {
+        pendingSends.current.push(seed.text);
+        return;
+      }
+      aui.composer.setText(seed.text);
       aui.composer.send();
       return;
     }
+    aui.composer.setText(seed.text);
     requestAnimationFrame(() => {
       document.querySelector<HTMLTextAreaElement>(".aui-composer-input")?.focus();
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seed?.id]);
+
+  useEffect(() => {
+    if (running || pendingSends.current.length === 0) return;
+    const next = pendingSends.current.splice(0).join("\n");
+    aui.composer.setText(next);
+    aui.composer.send();
+  }, [running, aui]);
 
   useEffect(() => {
     if (!attachments?.files.length) return;
@@ -819,7 +836,12 @@ function ChatShell({
         }
       }
       if (!alive) return;
+      const shouldSend = Boolean(attachments.send);
       onAttachmentsConsumed?.();
+      if (shouldSend) {
+        aui.composer.send();
+        return;
+      }
       requestAnimationFrame(() => {
         document.querySelector<HTMLTextAreaElement>(".aui-composer-input")?.focus();
       });

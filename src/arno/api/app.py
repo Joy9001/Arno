@@ -84,9 +84,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         app.state.turns = TurnManager(app.state.agent)
         if app.state.settings.jobs_enabled:
             app.state.minute_loop = asyncio.create_task(job_loop.run(), name="arno-minute-loop")
-            resumed = await job_loop.recover()
-            if resumed:
-                logger.warning("resumed %d interrupted task(s)", resumed)
 
         yield
     finally:

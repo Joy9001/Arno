@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CirclePlay,
@@ -10,7 +10,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api, errorMessage } from "./api";
-import { ASK_EVENT, ATTACH_EVENT, type AskDetail } from "./ask";
+import { ASK_EVENT, ATTACH_EVENT, type AskDetail, type AttachDetail } from "./ask";
 import { logout, type User } from "./auth";
 import { Assistant } from "./chat/Chat";
 import { NAVIGATE_EVENT, UserContext, type PageId } from "./nav";
@@ -128,7 +128,12 @@ export function Shell({ user, onSignedOut }: { user: User | null; onSignedOut: (
   const [focusImportId, setFocusImportId] = useState<string | null>(initial.importId);
   const [newChatSignal, setNewChatSignal] = useState(initial.page === "ask" ? 1 : 0);
   const [seed, setSeed] = useState<{ id: number; text: string; send?: boolean } | null>(null);
-  const [attachments, setAttachments] = useState<{ id: number; files: File[] } | null>(null);
+  const seedSeqRef = useRef(0);
+  const [attachments, setAttachments] = useState<{
+    id: number;
+    files: File[];
+    send?: boolean;
+  } | null>(null);
   const [focusSignal, setFocusSignal] = useState(0);
   const compact = useCompactViewport();
   const talking = page === "ask" || page === "chats";
@@ -241,9 +246,16 @@ export function Shell({ user, onSignedOut }: { user: User | null; onSignedOut: (
     const onAsk = (event: Event) => {
       const detail = (event as CustomEvent<AskDetail | string>).detail ?? "";
       const ask = typeof detail === "string" ? { text: detail, send: false } : detail;
-      setSeed(ask.text ? { id: Date.now(), ...ask } : null);
+      const nextId = ++seedSeqRef.current;
+      setSeed((prev) => {
+        if (!ask.text) return null;
+        if (prev?.send && ask.send) {
+          return { id: nextId, text: `${prev.text}\n${ask.text}`, send: true };
+        }
+        return { id: nextId, ...ask };
+      });
       setFocusSignal((value) => value + 1);
-        if (page !== "ask" && page !== "chats") go("chats");
+      if (page !== "ask" && page !== "chats") go("chats");
     };
     window.addEventListener(ASK_EVENT, onAsk);
     return () => window.removeEventListener(ASK_EVENT, onAsk);
@@ -251,11 +263,12 @@ export function Shell({ user, onSignedOut }: { user: User | null; onSignedOut: (
 
   useEffect(() => {
     const onAttach = (event: Event) => {
-      const files = (event as CustomEvent<File[]>).detail ?? [];
-      if (!files.length) return;
-      setAttachments({ id: Date.now(), files });
+      const detail = (event as CustomEvent<AttachDetail | File[]>).detail;
+      const attach = Array.isArray(detail) ? { files: detail, send: false } : detail;
+      if (!attach?.files?.length) return;
+      setAttachments({ id: Date.now(), files: attach.files, send: Boolean(attach.send) });
       setFocusSignal((value) => value + 1);
-        if (page !== "ask" && page !== "chats") go("chats");
+      if (page !== "ask" && page !== "chats") go("chats");
     };
     window.addEventListener(ATTACH_EVENT, onAttach);
     return () => window.removeEventListener(ATTACH_EVENT, onAttach);

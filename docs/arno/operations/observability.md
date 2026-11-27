@@ -53,8 +53,8 @@ The FastAPI lifespan calls `shutdown_observability()` on shutdown to flush queue
 - **Message content:** Follows Pydantic AI's default instrumentation: prompts, replies, tool
   arguments, and tool results appear in spans. Because traces contain financial data, Phoenix stays
   local and loopback-only.
-- **Vision isolation:** Textless statement transcription (`src/arno/importers/vision.py`) sets
-  `agent.instrument = False` so raw images never enter traces. `Agent.instrument_all` also sets `include_binary_content=False`.
+- **Binary payloads:** `Agent.instrument_all` sets `include_binary_content=False` so raw image
+  bytes never enter traces; statement extraction and categorization run inside the main agent trace.
 - **Root span view attributes:** `RootSpanIO` in `src/arno/agent/capabilities.py` writes
   `input.value` and `output.value` (both `text/plain`) onto the native `invoke_agent` span so
   Phoenix's trace list displays the user prompt and final reply without the full history. Failed,

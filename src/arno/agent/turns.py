@@ -26,7 +26,7 @@ from arno.agent import capabilities as caps
 from arno.agent.deps import AgentDeps
 from arno.agent.history import save_records, without_empty_responses
 from arno.agent.models import opencode_session
-from arno.db.conn import connect
+from arno.db.conn import _json_default, connect
 
 logger = logging.getLogger("arno.chat")
 
@@ -137,7 +137,8 @@ class ChatTurn:
 
 
 def _event_chunk(payload: dict[str, Any]) -> str:
-    return f"data: {json.dumps(payload, ensure_ascii=False, separators=(',', ':'))}\n\n"
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=_json_default)
+    return f"data: {encoded}\n\n"
 
 
 def _plain_errors(chunk: str) -> str:

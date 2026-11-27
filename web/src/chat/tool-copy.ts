@@ -110,6 +110,16 @@ export const TOOL_COPY: Record<string, ToolCopy> = {
     running: "Starting the import…",
     done: "Started the import.",
   },
+  import_statement: {
+    label: "Importing statement",
+    running: "Reading and checking the statement…",
+    done: "Checked the statement.",
+  },
+  categorize_import: {
+    label: "Categorizing statement",
+    running: "Categorizing imported transactions…",
+    done: "Categorized the imported transactions.",
+  },
   undo: {
     label: "Undoing a change",
     running: "Undoing the change…",

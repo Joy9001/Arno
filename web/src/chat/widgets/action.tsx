@@ -30,7 +30,7 @@ export function ActionReceipt({ data }: { data: Record<string, unknown> }) {
     })}</ul>}
     {formatMoneyValue(data.total_outflow) && <p>Spent {formatMoneyValue(data.total_outflow)}</p>}
     {formatMoneyValue(data.total_inflow) && <p>Received {formatMoneyValue(data.total_inflow)}</p>}
-    {undoId && (undone ? <p>Undone.</p> : <button type="button" disabled={busy} onClick={() => void undo()}>{busy ? "Undoing…" : "Undo"}</button>)}
+    {undoId && (undone ? <p>Undone.</p> : <button type="button" className="ghost small" disabled={busy} onClick={() => void undo()}>{busy ? "Undoing…" : "Undo"}</button>)}
     {error && <p role="alert">{error}</p>}
   </section>;
 }

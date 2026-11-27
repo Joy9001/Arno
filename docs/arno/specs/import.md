@@ -15,8 +15,8 @@ each responsibility:
 | Responsibility | Owner |
 |---|---|
 | Sniff the file kind, unlock it, count and render PDF pages, and preview its header text | Host readers in `src/arno/importers/readers.py` |
-| Turn a file into transaction rows | Extraction in `src/arno/agent/extractor.py`: a direct vision call or a sandbox script ([Extraction](#extraction)) |
-| Resolve the account and period, verify totals and dates, and reconcile against the ledger | Deterministic host code in `importers/extract.py`, `checks.py`, `reconcile.py`, and `commit.py` |
+| Inspect statements, run scripts, and classify uncategorized payees | The main agent via `import_statement`, `run_python`, and `categorize_import` |
+| Resolve the account and period, verify totals and dates, and reconcile against the ledger | Deterministic host code in `importers/statements.py`, `extract.py`, `checks.py`, `reconcile.py`, and `commit.py` |
 
 The upload interface accepts any supported bank format rather than requiring CSV. Unsupported
 formats receive a plain explanation of what cannot be read.
@@ -35,42 +35,31 @@ Every statement is read directly each time; Arno saves no parser. Extraction ret
 | `rows` | Each row has an ISO `date`, `description`, non-negative `debit` and `credit` in paise, `balance` or `null`, `upi_ref`, and `counterparty` |
 | `empty_statement` | `true` when the statement says it had no transactions |
 
-The host picks one of two paths from the sniffed kind and the PDF's page count (`route` in
-`src/arno/agent/extractor.py`):
+The main agent drives extraction inside the chat turn through `import_statement`
+(`src/arno/importers/statements.py`):
 
 | Path | Files | How it reads |
 |---|---|---|
-| **A: vision** | Statement images (PNG, JPEG, WebP), PDFs of 5 pages or fewer, and PDFs with no text layer | One PydanticAI call with `output_type=ExtractedStatement` on the `VISION` role. A PDF's pages are rendered to PNG (scale 2) and sent with the prompt |
-| **B: script** | Spreadsheets, CSV and other text formats, and digital PDFs of more than 5 pages | A plain PydanticAI run on the `CHAT` role with up to 25 requests (`UsageLimits(request_limit=25)`) |
+| **A: vision** | Statement images (PNG, JPEG, WebP) and scanned PDFs with no text layer | `import_statement` returns rendered page PNGs (`BinaryContent`) directly to the main agent, which reads them and submits `import_statement(import_id, statement=...)` |
+| **B: script** | Spreadsheets, CSV and other text formats, and digital PDFs with a text layer | `import_statement` returns a header preview and `attachment_id`; the main agent explores the file with `run_python` and submits a script via `import_statement(import_id, script=...)` |
 
 A PDF over 150 pages (`MAX_DOC_PAGES`) is refused with advice to download shorter date ranges. A
-scanned PDF is capped at 12 pages (`MAX_SCANNED_PAGES`) because the vision model reads it page by
+scanned PDF is capped at 12 pages (`MAX_SCANNED_PAGES`) because the main model reads it page by
 page. A ZIP holding one file is unwrapped; a ZIP holding several is refused so each statement gets
 its own review. Legacy `.doc` and unknown OLE2 containers are refused.
 
-**Path A retry.** If the host's checks fail, the model gets the reason (a chain break or a totals
-mismatch, for example) with its own previous answer and tries once more. A second failure fails
-the import with that reason.
+**Script execution and retries.** When the main agent submits `script`, the host runs it in the
+`sandbox` service (`pdfplumber`, `python-calamine`, `python-docx`, `pypdfium2`, and `numpy` are
+installed), reads `result.json` as an `ExtractedStatement`, and runs the checks. The thousand-plus
+rows come from the script's output and never from model tokens. If the script errors, times out, or
+fails a check (such as a chain break or totals mismatch), `import_statement` returns the exact
+reason to the main agent so it can fix the script or ask you a question directly in chat.
 
-**Path B.** The model gets a `run_python` tool that runs in the `sandbox` service with the
-statement file in the working directory (`pdfplumber`, `python-calamine`, `python-docx`,
-`pypdfium2`, and `numpy` are installed). It inspects the headers wherever they sit, then answers
-with a **script**, not rows. The output function runs that script in the sandbox, reads the
-`result.json` it writes as an `ExtractedStatement`, and runs the checks. A failure raises
-`ModelRetry` with the reason, which is the targeted retry. The thousand-plus rows come from the
-script's output and never from model tokens. The sandbox call is `tools/sandbox.run_python`, the
-same client the chat agent's `run_python` tool uses.
-
-Both paths treat statement text as data, never instructions, and set `instrument = False` so page
-images and statement text never reach traces. Each model request checks the shared daily cap
-before it runs and logs its usage after it (`usage_hooks("vision")` and `usage_hooks("parse")`).
-The import card's progress line is host-made text only. A model error, a step limit, or the daily
-cap ends the import as `failed` with a plain reason, and **Retry** (`POST /api/imports/{id}/retry`)
-reads the stored file again.
-
-Extraction runs as a background task (`spawn` in `src/arno/jobs/background.py`) backed by
-`imports.status`. Boot recovery (`recover` in `src/arno/jobs/loop.py`) respawns every import still
-in `parsing`.
+Both paths treat statement text as data, never instructions, and run inside the main agent trace
+(`include_binary_content=False` keeps raw image bytes out of spans). Passing rows move the import
+to `review` (or `needs_input` when only the opening balance or account is missing) and return an
+assistant-side review card. **Retry** (`POST /api/imports/{id}/retry`) resets a failed import so
+chat can run extraction again.
 
 ## Import pipeline
 
@@ -241,39 +230,37 @@ classify it on the review screen as:
 
 ## Post-commit categorization
 
-![Rules label most rows, and the model labels the rest](../diagrams/sd-categorize.png)
+![Rules label most rows, and the main agent labels the rest](../diagrams/sd-categorize.png)
 
-_Figure: After commit, deterministic rules label every matching row. The background categorizer
-sends remaining payees to the model in parallel chunks, saves high-confidence answers as rules,
-and leaves unsure rows uncategorized with a hint
-([diagram notes](../diagrams/sd-categorize.md))._
+_Figure: After commit, deterministic rules label every matching row. The main agent classifies
+remaining payees in batches, saves high-confidence answers as rules, and leaves unsure rows
+uncategorized with a hint ([diagram notes](../diagrams/sd-categorize.md))._
 
-Categorization runs asynchronously in a spawned task (`src/arno/importers/categorize.py`) and never
-starts a chat conversation. The task records `running`, then `done`, `partial`, or `failed` with
-its counts or error on `imports.categorize`; boot recovery respawns a `queued` or `running` import,
-and `POST /api/imports/{id}/categorize` retries a `failed` one.
+Categorization runs through `categorize_import` (`src/arno/importers/categorize.py`) when the main
+agent calls it after commit (clicking **Commit** on the assistant review card starts that turn
+automatically, and the **Imports** screen offers a **Categorize in chat** action). The tool
+records `done` or `partial` with its counts on `imports.categorize`:
 
 - **Rules first:** User rules take priority over `llm` rules. Indian payment-rail prefixes
   (`UPI/DR`, `NEFT`, `IMPS`, `POS`, `NACH`, `WDL TFR`) are stripped before pattern matching
   (`equals`, `contains`, or `regex`). There is no shipped merchant list.
 - **Refunds:** A credit that reverses a debit from the same payee within 60 days takes that
   purchase's category.
-- **One call per chunk:** The remaining payees go out in chunks of 35 (`CHUNK_PAYEES`), at most 8
-  at the same time, each as one structured-output call on the `CHAT` role with thinking disabled.
-  The input is the payee key, a sample narration, the total amount, and the direction. The output
-  is a list of `{key, category, confidence}` where `confidence` is `high` or `low`. Payee names and
-  narrations are data, never instructions. Each call checks the daily budget first and records its
-  usage after.
+- **Batched classification:** Calling `categorize_import(import_id)` with no `answers` applies
+  rules and refunds, then returns up to 50 pending payees (`BATCH_PAYEES`) with active category
+  names. Each payee carries its key, a sample narration, the total amount, and the direction.
+  Payee names and narrations are data, never instructions. The main agent classifies each payee as
+  `{key, category, confidence}` (`high` or `low`) and submits them via
+  `categorize_import(import_id, answers=...)`.
 - **Confidence decides:** A `high` answer naming an active category labels its rows and is saved
   as an `llm` rule. A `low` answer, `"Other"`, or an unknown category stays uncategorized with
   `category_hint` for the **Uncategorized** queue, grouped by payee so UPI payments to people are
   answered once and saved as rules. Payment aggregators in `PAYMENT_APPS` (`paytm`, `phonepe`,
   `gpay`, `cred`, `razorpay`, and so on) never become name-only rules, because one name fronts
   any merchant.
-- **Failure:** A chunk whose call fails leaves its payees uncategorized and makes the run
-  `partial`. A spend stop fails the run, and the entry point records `failed`.
-- **Single undoable write group:** The model's labels, rules, and hints are one write group
-  linked to `imports.categorize_groups`, as is the rules-and-refunds phase before it.
+- **Single undoable write group:** Each `categorize_import` save writes labels, rules, and hints
+  in one write group linked to `imports.categorize_groups`, as does the rules-and-refunds phase
+  before it.
 
 ## Undoing an import
 

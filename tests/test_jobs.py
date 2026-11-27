@@ -82,26 +82,6 @@ async def test_a_finished_rule_deactivates_after_its_last_run(db):
     assert await db.fetchval("SELECT active FROM scheduled_questions") is False
 
 
-async def test_recover_resumes_queued_and_running_categorizations(db, monkeypatch):
-    seen: list[str] = []
-
-    def fake_spawn(coro, *, name):
-        coro.close()
-        seen.append(name)
-
-    monkeypatch.setattr(loop, "spawn", fake_spawn)
-    await db.execute(
-        """
-        INSERT INTO imports (id, file_hash, status, categorize) VALUES
-            ('imp_q', 'a', 'committed', '{"state": "queued"}'),
-            ('imp_r', 'b', 'committed', '{"state": "running"}'),
-            ('imp_d', 'c', 'committed', '{"state": "done"}')
-        """
-    )
-    assert await loop.recover() == 2
-    assert sorted(seen) == ["categorize-imp_q", "categorize-imp_r"]
-
-
 async def test_risk_warning_dedupes_within_a_week(ledger, monkeypatch):
     from arno.jobs import risk
 
@@ -207,29 +187,3 @@ async def test_drain_cancels_what_outlives_the_timeout(monkeypatch, clean_databa
     assert task is not None
     await background.drain(0.2)
     assert task.cancelled()
-
-
-@pytest.mark.parametrize("outcome", ["done", "partial", "failed"])
-async def test_categorize_entry_point_records_its_state(db, monkeypatch, outcome):
-    from arno.importers import categorize
-
-    await db.execute(
-        "INSERT INTO imports (id, file_hash, status, categorize) "
-        "VALUES ('imp_x', 'h', 'committed', '{\"state\": \"queued\"}')"
-    )
-
-    async def fake_run(conn, import_id, *, model=None):
-        if outcome == "failed":
-            raise RuntimeError("model down")
-        return {"status": outcome, "labeled": 3, "uncategorized": 1, "failed_payees": 0}
-
-    monkeypatch.setattr(categorize, "run_categorize", fake_run)
-    monkeypatch.setattr(categorize, "primary_model", lambda: None)
-    await categorize.handle_categorize_import("imp_x")
-    state = await db.fetchval("SELECT categorize FROM imports WHERE id = 'imp_x'")
-    assert state["state"] == outcome
-    assert "started_at" in state and "finished_at" in state
-    if outcome == "failed":
-        assert state["error"] == "model down"
-    else:
-        assert (state["labeled"], state["uncategorized"]) == (3, 1)

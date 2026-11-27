@@ -191,8 +191,7 @@ The following table lists every model role and its environment variables.
 
 | Role | Variables | Used for |
 |---|---|---|
-| Chat | `CHAT_PROVIDER`, `CHAT_BASE_URL`, `CHAT_API_KEY`, `CHAT_MODEL`, `LLM_CONTEXT_WINDOW` | Main agent loop, scheduled questions, categorizer, and briefing prose |
-| Vision | `VISION_PROVIDER`, `VISION_BASE_URL`, `VISION_API_KEY`, `VISION_MODEL` | Receipt or UPI photos, and statement images, short PDFs, and scanned PDFs |
+| Chat | `CHAT_PROVIDER`, `CHAT_BASE_URL`, `CHAT_API_KEY`, `CHAT_MODEL`, `LLM_CONTEXT_WINDOW` | Main agent loop (including images, statements, and categorization), scheduled questions, and briefing prose |
 | Speech-to-text | `STT_PROVIDER`, `STT_BASE_URL`, `STT_API_KEY`, `STT_MODEL`, `STT_LANGUAGE`, `STT_PAYEE_CONTEXT`, `STT_TIMEOUT_SECONDS` | Voice-note transcription |
 | Chat fallback | `CHAT_FALLBACK_PROVIDER`, `CHAT_FALLBACK_BASE_URL`, `CHAT_FALLBACK_API_KEY`, `CHAT_FALLBACK_MODEL`, `CHAT_FALLBACK_CONTEXT_WINDOW` | Optional backup endpoint when the primary chat endpoint fails |
 
@@ -272,19 +271,6 @@ STT_MODEL=<exact model id>
 - **`STT_PAYEE_CONTEXT`:** Sends up to 80 active payee names as a recognition hint (`1` by default).
   Set to `0` when using a cloud transcription endpoint if you want to keep payee names local.
 - **`STT_TIMEOUT_SECONDS`:** Request timeout in seconds (`120` by default).
-
-### Vision
-
-```dotenv
-VISION_PROVIDER=openai
-VISION_BASE_URL=https://api.<provider>.com/v1
-VISION_API_KEY=<key>
-VISION_MODEL=<exact, dated model id>
-```
-
-Vision reads receipts, UPI screenshots, and statement pages that lack a text layer. If `VISION_*`
-is unset, photos and textless pages return an actionable retry card while the rest of Arno keeps
-working.
 
 ### Fallback
 

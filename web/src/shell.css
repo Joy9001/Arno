@@ -285,8 +285,12 @@ h3 {
   display: none;
 }
 
+.aui-chat .aui-thread-viewport {
+  container-type: inline-size;
+}
+
 .ask-noticed {
-  width: min(1160px, calc(100vw - 180px));
+  width: min(1160px, calc(100cqi - 48px));
   margin: 18px 0 8px;
   align-self: center;
 }
@@ -308,7 +312,7 @@ h3 {
 
 .ask-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 14px;
 }
 
@@ -346,8 +350,8 @@ h3 {
 
 .ask-card-fig {
   margin-top: auto;
-  font-size: clamp(28px, 2.9vw, 46px);
-  white-space: nowrap;
+  font-size: clamp(24px, 2.4vw, 38px);
+  overflow-wrap: anywhere;
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.05em;
@@ -388,20 +392,46 @@ h3 {
 
 .ask-recap-thumb {
   position: absolute;
-  top: -10px;
-  right: 18px;
-  width: 70px;
-  height: 112px;
-  border-radius: 14px;
+  top: -8px;
+  right: 16px;
+  width: 52px;
+  height: 68px;
+  border-radius: 12px;
   background: var(--mesh);
   transform: rotate(7deg);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
 }
 
-.ask-card.recap .ask-card-k,
-.ask-card.recap .ask-card-fig,
-.ask-card.recap p {
-  max-width: 62%;
+.ask-card.recap .ask-card-k {
+  max-width: calc(100% - 76px);
+}
+
+.safe-notes {
+  margin-top: 10px;
+}
+
+.safe-notes-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sub);
+  cursor: pointer;
+}
+
+.safe-notes-toggle:hover {
+  color: var(--text);
+}
+
+.safe-notes .projection-list {
+  max-height: 180px;
+  overflow-y: auto;
+  margin-top: 8px;
+  padding-left: 16px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--sub);
 }
 
 /* Pill buttons, the shared control */
@@ -1506,16 +1536,129 @@ h3 {
 .planner {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 22px 26px 28px;
+  gap: 14px;
+  padding: 18px 20px 22px;
 }
 
-.planner-toggle {
-  align-self: flex-start;
-  border-radius: 999px;
-  padding: 8px 15px;
-  background: var(--surface-2);
+.planner-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.planner-title h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.planner-sub {
+  margin: 2px 0 0;
+  color: var(--sub);
+  font-size: 13px;
+}
+
+.planner-head-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.seg button[aria-pressed="true"] {
+  background: var(--surface-3);
   color: var(--text);
+  font-weight: 600;
+}
+
+.planner-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 10px;
+}
+
+.planner-field {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.planner-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.planner-field-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sub);
+}
+
+.planner-field-value {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.planner-field-value.is-active {
+  color: var(--lime);
+}
+
+.planner-field input[type="range"] {
+  width: 100%;
+  margin: 2px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--lime);
+  cursor: pointer;
+}
+
+.planner-field select {
+  width: 100%;
+  padding: 6px 28px 6px 10px;
+  font-size: 13px;
+  background-color: var(--surface);
+  border-color: var(--line);
+  border-radius: 10px;
+}
+
+.planner-status {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--sub);
+}
+
+.planner-output {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  transition: opacity 150ms ease;
+}
+
+.planner-output[aria-busy="true"] {
+  opacity: 0.65;
+}
+
+@media (max-width: 640px) {
+  .planner {
+    padding: 14px 14px 18px;
+  }
+
+  .planner-controls {
+    grid-template-columns: 1fr;
+  }
 }
 
 .planner-gauge {
