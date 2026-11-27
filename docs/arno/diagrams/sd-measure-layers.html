@@ -61,7 +61,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 960 420" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="sd-measure-layers-title sd-measure-layers-desc">
         <title id="sd-measure-layers-title">Three layers measure the agent</title>
-        <desc id="sd-measure-layers-desc">Every commit runs tests with no model calls, and they decide the CI result. A change to the model, instructions, or tools runs agent evals with a real model, which fill the scorecard. Every turn runs the agent and exports spans to Phoenix. Failed eval trials go to Phoenix too, and a reply you flag gets rewritten as a synthetic eval case.</desc>
+        <desc id="sd-measure-layers-desc">Every commit runs tests with no model calls, and they decide the CI result. A change to the model, instructions, or tools runs agent evals with a real model, which fill the scorecard. With the optional obs profile running, the agent exports spans to Phoenix. Failed eval transcripts are written to evals/results.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
@@ -76,18 +76,12 @@
         <path d="M 512,172 H 640" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
         <path d="M 200,308 H 288" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
         <path d="M 512,328 H 640" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <path d="M 512,204 H 568 Q 576,204 576,212 V 280 Q 576,288 584,288 H 640" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
-        <path d="M 400,272 V 224" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
 
         <!-- Arrow labels -->
         <rect x="552" y="150" width="56" height="12" fill="#f5f5f5"/>
         <text x="580" y="159" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PASS^3</text>
         <rect x="552" y="306" width="56" height="12" fill="#f5f5f5"/>
         <text x="580" y="315" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SPANS</text>
-        <rect x="584" y="236" width="76" height="12" fill="#f5f5f5"/>
-        <text x="622" y="245" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">FAILED TRIALS</text>
-        <rect x="408" y="242" width="84" height="12" fill="#f5f5f5"/>
-        <text x="450" y="251" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">REWRITTEN CASE</text>
 
         <!-- Triggers -->
         <rect x="40" y="32" width="160" height="72" rx="6" fill="#f5f5f5"/>
@@ -101,7 +95,7 @@
 
         <rect x="40" y="272" width="160" height="72" rx="6" fill="#f5f5f5"/>
         <rect x="40" y="272" width="160" height="72" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
-        <text x="120" y="312" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Every turn</text>
+        <text x="120" y="312" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Opt-in</text>
 
         <!-- Layers -->
         <rect x="288" y="32" width="224" height="72" rx="6" fill="#f5f5f5"/>
@@ -111,16 +105,16 @@
         <text x="400" y="91" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">model requests blocked</text>
 
         <rect x="288" y="152" width="224" height="72" rx="6" fill="#f5f5f5"/>
-        <rect x="288" y="152" width="224" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="288" y="152" width="224" height="72" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
         <text x="400" y="180" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Agent evals</text>
         <text x="400" y="198" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">pydantic_evals and a real model;</text>
         <text x="400" y="211" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">a cloned database per trial</text>
 
         <rect x="288" y="272" width="224" height="72" rx="6" fill="#f5f5f5"/>
-        <rect x="288" y="272" width="224" height="72" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
-        <text x="400" y="300" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Agent run</text>
-        <text x="400" y="318" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">spans exported on every turn;</text>
-        <text x="400" y="331" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">you can flag any reply</text>
+        <rect x="288" y="272" width="224" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="400" y="300" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Traces</text>
+        <text x="400" y="318" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">spans from the agent run,</text>
+        <text x="400" y="331" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">sent to Phoenix</text>
 
         <!-- Results -->
         <rect x="640" y="32" width="280" height="72" rx="6" fill="#f5f5f5"/>
@@ -130,13 +124,14 @@
         <rect x="640" y="136" width="280" height="72" rx="6" fill="#f5f5f5"/>
         <rect x="640" y="136" width="280" height="72" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
         <text x="780" y="164" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Scorecard</text>
-        <text x="780" y="182" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">in the README, for each model</text>
+        <text x="780" y="182" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">in the README, for each model;</text>
+        <text x="780" y="195" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">failed transcripts: evals/results</text>
 
         <rect x="640" y="272" width="280" height="72" rx="6" fill="#f5f5f5"/>
         <rect x="640" y="272" width="280" height="72" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
         <text x="780" y="300" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Phoenix</text>
-        <text x="780" y="318" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">local and optional; outside requests off;</text>
-        <text x="780" y="331" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">traces kept 90 days</text>
+        <text x="780" y="318" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Compose profile obs; local;</text>
+        <text x="780" y="331" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">outside requests off</text>
 
         <!-- Legend -->
         <line x1="40" y1="372" x2="920" y2="372" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
@@ -146,11 +141,9 @@
         <rect x="240" y="390" width="16" height="10" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
         <text x="264" y="399" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">what runs</text>
         <rect x="352" y="390" width="16" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
-        <text x="376" y="399" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">real use, which feeds the evals</text>
+        <text x="376" y="399" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">the real-model layer</text>
         <rect x="608" y="390" width="16" height="10" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
         <text x="632" y="399" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">where results go</text>
-        <line x1="760" y1="395" x2="784" y2="395" stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4"/>
-        <text x="792" y="399" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">to read a failure</text>
       </svg>
     </div>
   </div>

@@ -1,3 +1,18 @@
 {
-  "buildPath": "code"
+  "buildPath": "code",
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-font",
+        "value": "*",
+        "files": [
+          "docs/arno/diagrams/*.html"
+        ],
+        "createdAt": "2026-11-27T22:44:08.135Z",
+        "reason": "Claude: doc diagrams use the diagram-design skill's own skin (see each diagram's .md Source line), not the web app's DESIGN.md type system"
+      }
+    ]
+  }
 }

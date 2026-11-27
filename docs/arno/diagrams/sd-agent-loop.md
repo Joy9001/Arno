@@ -4,7 +4,7 @@
 model, which calls tools and reads their results until it gives an answer. Guards sit on the loop:
 history trimming blanks old read results near the context limit, an approval gate holds wide writes
 for your tap, a backup model takes over on errors, and circuit breakers (the daily spend cap and a
-25-request limit) stop a runaway turn and hand back a partial answer with the reason.
+40-request limit) stop a runaway turn and hand back a partial answer with the reason.
 
 **Diagram type:** Architecture, with guards attached to loop steps by dashed lines. No semantic
 pattern matched.
