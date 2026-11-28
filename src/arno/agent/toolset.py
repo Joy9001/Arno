@@ -391,29 +391,36 @@ async def import_statement(
     script: str | None = None,
     statement: ExtractedStatement | None = None,
     account_id: str | None = None,
+    use_vision: bool = False,
 ) -> ToolReturn:
     """Inspect an attached statement or submit extracted rows through the host checks.
 
     Call with only `import_id` first to inspect:
     - If locked, returns `needs_password` with an Unlock card in your reply (never ask for a
       password in chat).
-    - If `ready_script` (digital PDF, CSV, or spreadsheet), use `run_python` with `attachment_id`
-      to inspect the file and write a Python script that writes `result.json` with
+    - If `ready_script`, use `run_python` with `attachment_id` to inspect the file and write a
+      Python script that writes `result.json`. For OCR, start both scripts with the returned
+      `reader_code` and call `read_scan()` for the full statement as Markdown, which can include
+      HTML tables. Pass only this statement's attachment ID. The `result.json` shape is
       `{is_statement, account: {name, institution, account_number}, opening, closing, period_start,
       period_end, rows: [{date, description, debit, credit, balance, upi_ref, counterparty}],
       empty_statement}` (amounts in integer paise, ISO dates, ledger sign: card debt is negative).
       Then call `import_statement(import_id, script=...)` — never copy rows into `statement`.
-    - If `ready_vision` (photo or scanned PDF), page images are returned directly; read them and
-      submit `import_statement(import_id, statement=...)`.
+    - If `ready_vision`, read the page images and submit
+      `import_statement(import_id, statement=...)`. If OCR cannot read or verify the scan, call
+      `import_statement(import_id, use_vision=True)` to inspect it as page images.
 
     Pass `account_id` when creating or disambiguating the target account. If checks or the script
     fail, the exact error is returned so you can fix it or ask the user. Cards are only shown when
     the user has a card action (password unlock, missing opening balance, or review/commit)."""
     del ctx
+    sandbox_url = get_settings().sandbox_url
     try:
         async with connect() as conn:
             if script is None and statement is None:
-                payload = await inspect_import(conn, import_id)
+                payload = await inspect_import(
+                    conn, import_id, sandbox_url=sandbox_url, use_vision=use_vision
+                )
             else:
                 payload = await submit_import(
                     conn,
@@ -421,7 +428,7 @@ async def import_statement(
                     script=script,
                     statement=statement,
                     account_id=account_id,
-                    sandbox_url=get_settings().sandbox_url,
+                    sandbox_url=sandbox_url,
                 )
     except ValueError as exc:
         raise ModelRetry(str(exc)) from exc

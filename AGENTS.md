@@ -29,7 +29,7 @@ correctness does.
   - 26 tables, 5 views, and 4 roles.
   - 9 agent tools plus `web_search`.
   - 8 stylesheets.
-  - 23 Python and 25 web runtime dependencies.
+  - 23 API Python, 8 sandbox Python, and 25 web runtime dependencies.
 
   To raise a count, the change must name the simplest alternative and why it fails *for one user*,
   get the owner's explicit yes, and update the count here.

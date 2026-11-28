@@ -66,19 +66,6 @@ agent always states balance age beside figures.
 
 **Trigger:** A verdict turns out wrong because a balance went stale and its age was missed.
 
-### OCR for scanned statements
-
-**Why parked:** The `VISION` model already reads statement pages with no text layer and handles
-harsh phone photos. In an earlier evaluation, RapidOCR read clean scans and moderate photos after
-one to two repairs at 4–8 seconds per page on CPU and failed on harsh photos; it also depends on
-OpenCV, which bundles LGPL FFmpeg and requires license review.
-
-**Future shape:** One additional source of text feeding the script path (Path B) so scanned
-statements reuse the same pipeline unchanged.
-
-**Trigger:** Real statements (for example, Union Bank or other Indian banks) commonly arrive as
-scans where local OCR outperforms vision models, or a self-hoster runs without a vision model.
-
 ### Receipt line items
 
 **Why parked:** One transaction per photo keeps capture fast and focused.

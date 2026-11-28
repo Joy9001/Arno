@@ -50,8 +50,8 @@ built-in alerts and reminders run as deterministic code
   code, so monitoring continues when the LLM is unreachable. Scheduled questions, including the
   default weekly briefing, run the agent with the read tools and a per-run request limit, and
   deliver answers to the **Inbox**.
-- **Statement imports are code around one extraction step:** Images and short PDFs go to one
-  vision call; other files go to a model that answers with a script the host runs in the sandbox.
+- **Statement imports are code around one extraction step:** The agent writes a script that runs
+  in the sandbox; scanned pages use local OCR first and can fall back to vision.
   Code owns decryption, verification checks, reconciliation, review, and commit
   ([`specs/import.md`](specs/import.md#extraction)).
 - **Categorization runs post-commit:** Your rules and refunds run first. The main agent then

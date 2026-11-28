@@ -46,6 +46,9 @@ cd Arno
 
 Release images publish to `ghcr.io/joy9001/arno:<version>`, which [`compose.yaml`](../../../compose.yaml)
 pins through `ARNO_VERSION`. You can also build locally with `docker compose up -d --build`.
+The local `sandbox` build downloads pinned LiteParse and OCRia-nano-1 assets for scanned
+statements. At runtime, the sandbox runs OCR without internet access. See the
+[sandbox dependency licenses](../../../THIRD_PARTY_NOTICES.md#sandbox-image).
 
 On Windows, preserve the `*.sh text eol=lf` rule in `.gitattributes` and avoid CRLF checkouts. The
 database init script is a shell script, and CRLF line endings break it.
@@ -110,6 +113,7 @@ Pull the published images, start the services, and inspect the API logs:
 
 ```bash
 docker compose pull api db
+docker compose build sandbox
 docker compose up -d
 docker compose logs -f api
 ```
@@ -256,7 +260,7 @@ summarizes what leaves the host for each configured role or service.
 | Chat | Thread history and tool returns (query rows, projection results, and `run_python` output, which include balances, account names, and payees) | Every chat turn or scheduled question |
 | Web search | A search query. With a model that has built-in search, it goes to that model's provider; otherwise it goes to Brave Search when `BRAVE_API_KEY` is set. The prompt forbids personal details in a query | Only when the agent searches |
 | Code sandbox | Nothing: the `sandbox` container has no internet route | |
-| Vision | Receipt or UPI photo, or statement pages with no text layer | Each photo or textless statement page |
+| Vision | Receipt or UPI photo, or scanned statement pages when OCR fails or the agent requests vision | Each photo or fallback statement page |
 | Speech-to-text | Recorded audio and, when `STT_PAYEE_CONTEXT=1`, active payee names | Each voice note |
 | Backups and webhook | Encrypted restic archive; inbox items, when `ARNO_NOTIFY_WEBHOOK_URL` is set | Scheduled backup; on notification |
 | Never sent | Statement passwords, API keys, session tokens, full account or card numbers from statements | |

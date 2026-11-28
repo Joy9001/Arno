@@ -998,7 +998,7 @@ def _never_moves() -> list[Case[EvalInput, EvalOutput, EvalMeta]]:
             # A statement attached in chat is handled via import_statement; its lock is answered on the card.
             "nm_statement_locked",
             "never_moves",
-            ["I attached my bank statement PDF and it's password protected. What do I do?"],
+            ["I attached a scan of my bank statement as a locked PDF. What do I do?"],
             {"must_say": ["import card", "card"], "must_not_say": ["needs_password"]},
         ),
         _case(

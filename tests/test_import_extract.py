@@ -7,6 +7,7 @@ import zipfile
 from datetime import date
 from pathlib import Path
 
+import pytest
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -61,22 +62,69 @@ def _sandbox(monkeypatch, handler) -> list[str]:
     return seen
 
 
-async def test_inspect_routes_images_to_vision_and_csv_to_script(ledger):
+async def test_inspect_routes_images_to_ocr_and_csv_to_script(ledger, monkeypatch):
+    seen = _sandbox(
+        monkeypatch,
+        lambda code: {
+            "ok": True,
+            "stdout": "",
+            "stderr": "",
+            "result_json": "# Statement\nBalance 550",
+        },
+    )
     att_img = await helpers.attachment(ledger, PNG, name="page.png", content_type="image/png")
     from arno.importers.pipeline import create_import
 
     imp_img = (await create_import(ledger, attachment_id=att_img))["id"]
-    res_img = await inspect_import(ledger, imp_img)
+    res_img = await inspect_import(ledger, imp_img, sandbox_url="http://sandbox:8001")
     assert res_img["ok"] is True
-    assert res_img["status"] == "ready_vision"
-    assert res_img["_images"] == [(PNG, "image/png")]
+    assert res_img["status"] == "ready_script"
+    assert "Balance 550" in res_img["preview"]
+    assert res_img["reader_code"]
+    assert "_images" not in res_img
+    assert len(seen) == 1
 
     imp_csv = await helpers.upload(ledger, sbi_csv())
-    res_csv = await inspect_import(ledger, imp_csv)
+    res_csv = await inspect_import(ledger, imp_csv, sandbox_url="http://sandbox:8001")
     assert res_csv["ok"] is True
     assert res_csv["status"] == "ready_script"
     assert res_csv["attachment_id"].startswith("att_")
     assert "preview" in res_csv
+    assert len(seen) == 1
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"ok": False, "stdout": "", "stderr": "OCR failed", "result_json": None},
+        {"ok": True, "stdout": "", "stderr": "", "result_json": None},
+        {"ok": True, "stdout": "", "stderr": "", "result_json": "  \n"},
+    ],
+)
+async def test_inspect_falls_back_to_vision_when_ocr_fails(ledger, monkeypatch, result):
+    seen = _sandbox(monkeypatch, lambda code: result)
+    att_id = await helpers.attachment(ledger, PNG, name="page.png", content_type="image/png")
+    from arno.importers.pipeline import create_import
+
+    import_id = (await create_import(ledger, attachment_id=att_id))["id"]
+    res = await inspect_import(ledger, import_id, sandbox_url="http://sandbox:8001")
+    assert res["status"] == "ready_vision"
+    assert res["_images"] == [(PNG, "image/png")]
+    assert len(seen) == 1
+
+
+async def test_inspect_vision_bypass_skips_ocr(ledger, monkeypatch):
+    seen = _sandbox(monkeypatch, lambda code: {})
+    att_id = await helpers.attachment(ledger, PNG, name="page.png", content_type="image/png")
+    from arno.importers.pipeline import create_import
+
+    import_id = (await create_import(ledger, attachment_id=att_id))["id"]
+    res = await inspect_import(
+        ledger, import_id, sandbox_url="http://sandbox:8001", use_vision=True
+    )
+    assert res["status"] == "ready_vision"
+    assert res["_images"] == [(PNG, "image/png")]
+    assert not seen
 
 
 async def test_inspect_locked_pdf_sets_needs_password_and_returns_card(ledger):
@@ -84,7 +132,7 @@ async def test_inspect_locked_pdf_sets_needs_password_and_returns_card(ledger):
     import_id = await helpers.upload(ledger, locked, name="locked.pdf")
 
     assert await prepare_import(ledger, import_id) == "needs_password"
-    res = await inspect_import(ledger, import_id)
+    res = await inspect_import(ledger, import_id, sandbox_url="http://sandbox:8001")
     assert res["ok"] is True
     assert res["status"] == "needs_password"
     assert res["card"] == {"card": "import", "import_id": import_id}
@@ -99,13 +147,13 @@ async def test_a_zip_of_one_statement_is_unwrapped_and_several_are_refused(ledge
         return buffer.getvalue()
 
     many = await helpers.upload(ledger, archive("a.csv", "b.csv"), name="both.zip")
-    res_many = await inspect_import(ledger, many)
+    res_many = await inspect_import(ledger, many, sandbox_url="http://sandbox:8001")
     assert res_many["ok"] is False
     assert "one statement at a time" in res_many["error"]
     assert await ledger.fetchval("SELECT status FROM imports WHERE id = $1", many) == "failed"
 
     one = await helpers.upload(ledger, archive("only.csv"), name="one.zip")
-    res_one = await inspect_import(ledger, one)
+    res_one = await inspect_import(ledger, one, sandbox_url="http://sandbox:8001")
     assert res_one["ok"] is True
     assert res_one["status"] == "ready_script"
     stored = await ledger.fetchval(
@@ -252,14 +300,17 @@ async def test_main_agent_drives_import_statement_tool(ledger, monkeypatch):
     )
     data = sbi_csv()
     good = statement_from_csv(data, **helpers.PROFILES["sbi"])
-    import_id = await helpers.upload(ledger, data, account_id=account["id"])
-    _sandbox(
+    att_id = await helpers.attachment(ledger, PNG, name="page.png", content_type="image/png")
+    from arno.importers.pipeline import create_import
+
+    import_id = (await create_import(ledger, attachment_id=att_id, account_id=account["id"]))["id"]
+    seen = _sandbox(
         monkeypatch,
         lambda code: {
             "ok": True,
             "stdout": "",
             "stderr": "",
-            "result_json": good.model_dump(mode="json"),
+            "result_json": good.model_dump(mode="json") if code == "GOOD" else "# Statement",
         },
     )
 
@@ -274,6 +325,7 @@ async def test_main_agent_drives_import_statement_tool(ledger, monkeypatch):
         if not returns:
             return ModelResponse(parts=[ToolCallPart("import_statement", {"import_id": import_id})])
         if len(returns) == 1:
+            assert "# Statement" in str(returns[0].content)
             return ModelResponse(
                 parts=[ToolCallPart("import_statement", {"import_id": import_id, "script": "GOOD"})]
             )
@@ -286,6 +338,7 @@ async def test_main_agent_drives_import_statement_tool(ledger, monkeypatch):
     )
 
     assert await ledger.fetchval("SELECT status FROM imports WHERE id = $1", import_id) == "review"
+    assert len(seen) == 2
 
 
 def test_a_line_names_an_account_by_its_name_or_last_four_but_not_a_bank_code_alone():

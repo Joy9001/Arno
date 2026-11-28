@@ -144,6 +144,7 @@ Arno image. It installs pinned PyPI packages, and each carries its own license f
 | `python-docx` | MIT |
 | `pypdfium2` | BSD-3-Clause or Apache-2.0 (bundles PDFium and its dependencies under their own permissive licenses) |
 | `numpy` | BSD-3-Clause (bundled parts under 0BSD, MIT, Zlib, and CC0-1.0) |
+| `liteparse` | Apache-2.0 |
 
 The transitive packages are all permissive: `annotated-doc`, `annotated-types`, `anyio`,
 `charset-normalizer`, `h11`, `pdfminer.six`, `pydantic`, `pydantic_core`, and `typing-inspection`
@@ -151,6 +152,10 @@ The transitive packages are all permissive: `annotated-doc`, `annotated-types`, 
 `cryptography` (Apache-2.0 or BSD-3-Clause); `opentelemetry-api` (Apache-2.0); `pillow`
 (MIT-CMU); and `typing_extensions` (PSF-2.0). The base image is `python:3.14-slim`, listed under
 [Base images and build tools](#base-images-and-build-tools).
+
+The local sandbox build also installs [OCRia-nano-1](https://huggingface.co/llamaindex/OCRia-nano-1)
+weights under the OCRia-nano-1 Model License (modified OpenRAIL-M) and ONNX Runtime under MIT.
+The model installer places the weights' `LICENSE` in `/opt/liteparse/models/ocria-nano`.
 
 ## Base images and build tools
 

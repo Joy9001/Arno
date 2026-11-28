@@ -40,13 +40,13 @@ The main agent drives extraction inside the chat turn through `import_statement`
 
 | Path | Files | How it reads |
 |---|---|---|
-| **A: vision** | Statement images (PNG, JPEG, WebP) and scanned PDFs with no text layer | `import_statement` returns rendered page PNGs (`BinaryContent`) directly to the main agent, which reads them and submits `import_statement(import_id, statement=...)` |
+| **A: OCR, then vision if needed** | Statement images (PNG, JPEG, WebP) and scanned PDFs with no text layer | The sandbox probes the first page with LiteParse and OCRia-nano-1. On success, the agent uses `read_scan()` through `run_python` to inspect the full Markdown, including headers and footers, and writes an extraction script. If OCR fails or yields no text, the tool returns page images. The agent can also request `use_vision=true` and submit extracted rows directly if full OCR cannot read or verify the statement. |
 | **B: script** | Spreadsheets, CSV and other text formats, and digital PDFs with a text layer | `import_statement` returns a header preview and `attachment_id`; the main agent explores the file with `run_python` and submits a script via `import_statement(import_id, script=...)` |
 
 A PDF over 150 pages (`MAX_DOC_PAGES`) is refused with advice to download shorter date ranges. A
-scanned PDF is capped at 12 pages (`MAX_SCANNED_PAGES`) because the main model reads it page by
-page. A ZIP holding one file is unwrapped; a ZIP holding several is refused so each statement gets
-its own review. Legacy `.doc` and unknown OLE2 containers are refused.
+scanned PDF is capped at 12 pages (`MAX_SCANNED_PAGES`). Arno unwraps single-file ZIP archives and
+refuses multi-file archives so each statement gets its own review. Arno also refuses legacy `.doc`
+and unknown OLE2 containers.
 
 **Script execution and retries.** When the main agent submits `script`, the host runs it in the
 `sandbox` service (`pdfplumber`, `python-calamine`, `python-docx`, `pypdfium2`, and `numpy` are
@@ -326,6 +326,6 @@ Real-statement tests validated model-written parsing against Indian bank exports
 encrypted `.xlsx`, 939 rows) and Slice credit cards (5 cycles, 80 rows) verified; Union Bank of
 India is untested. Slice exports omit some repayments and occasionally shift a repayment date by
 one day, so own-account confirmation and visible closing adjustments matter. No third-party parser
-or standalone OCR was adopted: `xfina` failed on real SBI files, `bankstatementparser` has no
+was adopted: `xfina` failed on real SBI files, `bankstatementparser` has no
 Indian coverage, `casparser` covers fund CAS PDFs ([`parked.md`](../planning/parked.md)), and
 `monopoly-core` is AGPL (`plan.md` §1).

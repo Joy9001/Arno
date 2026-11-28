@@ -94,7 +94,7 @@ Durable constraints:
   - Platforms: a native Android app, public-internet access, and arm64 images.
   - Scope: multiple currencies or users, editable panels, and a locale-pack interface.
   - Investments and tax: net worth from investment statements, broker APIs, and a tax engine.
-  - Other: budgets, SMS and email autocapture, and local OCR for scanned statements.
+  - Other: budgets and SMS and email autocapture.
 
 ## Brand Commitments
 

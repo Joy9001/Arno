@@ -72,7 +72,7 @@ daily capture missed.
    acts as a share target.
 4. **Statement imports:** PDF, spreadsheet, or text statements (including password-protected files)
    uploaded to the import card, which reconciles rows against the ledger and commits only after user
-   review. Each upload extracts itself, by a vision call or a sandbox script
+   review. Each upload extracts itself with a sandbox script or, for scans, vision
    ([`specs/import.md`](specs/import.md#extraction)).
 
 **Balances update only from committed statements or explicit statements of balance.** Arno never
@@ -122,7 +122,7 @@ enough for answers and affordability verdicts on day one.
 The following capabilities are parked with explicit revisit triggers in
 [`planning/parked.md`](planning/parked.md): chat-app bridges (Signal, Telegram, WhatsApp), native
 Android app, real-time voice conversation, editable financial panels, SMS and email autocapture,
-balance nudges, OCR for scanned statements, receipt line items, statement-driven investment net
+balance nudges, receipt line items, statement-driven investment net
 worth, broker APIs, tax engine, category budgets, multicurrency, multiuser households, per-account
 projections, extra briefings (daily, monthly, payday), anomaly detection, dedicated AI gateway,
 public-internet hosting, Tailscale-identity setup, encryption inside Postgres, locale-pack
@@ -168,9 +168,9 @@ The following table records the build-versus-buy decision for each component:
 |---|---|---|
 | Agent loop, tool calling, streaming | Buy: PydanticAI | Plain `Agent` with a few capabilities, native tool approval, Vercel AI protocol adapter, and provider switching ([`specs/harness.md`](specs/harness.md)) |
 | Speech-to-text | Buy: OpenAI-compatible STT endpoint | Cloud API, or any self-hosted OpenAI-compatible server you run yourself (`STT_BASE_URL`); no bundled server |
-| Textless-page PDF vision | Buy: OpenAI-compatible vision model | Isolated `VISION_*` role for scanned PDF pages during statement imports |
+| Scanned statement OCR | Buy: LiteParse with OCRia-nano-1 in the sandbox | A textless page has nothing for the PDF text reader to extract. Local OCR avoids image token charges on readable scans. The agent can use vision when OCR fails ([`specs/import.md`](specs/import.md#extraction)) |
 | Statement file readers | Buy: `pypdfium2`, `python-calamine`, `msoffcrypto-tool`, `olefile` | One reader library for each format ([`specs/import.md`](specs/import.md)) |
-| Statement layout parsing | Direct extraction, no saved parsers | Images and PDFs of 5 pages or fewer go to one `VISION` call; spreadsheets, text, and longer PDFs go to a `CHAT` run that answers with a sandbox script. The host checks every result before review ([`specs/import.md`](specs/import.md#extraction)) |
+| Statement layout parsing | Direct extraction, no saved parsers | The main agent writes a sandbox script for spreadsheets, text, digital PDFs, and OCR text; it can read scanned pages with vision when OCR fails. The host checks every result before review ([`specs/import.md`](specs/import.md#extraction)) |
 | Private HTTPS access | Buy: Tailscale (`tailscale serve`) | End-to-end encrypted tailnet access with zero public exposure |
 | Off-site backups | Buy: restic (with rclone) | Encrypted, deduplicated backups to S3-compatible or cloud targets |
 | Agent evaluations | Buy: `pydantic_evals` | Runs the production agent directly against cloned test databases |

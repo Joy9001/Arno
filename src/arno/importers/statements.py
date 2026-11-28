@@ -27,6 +27,25 @@ from arno.importers.readers import (
 from arno.tools import sandbox as sandbox_tools
 
 MAX_SCANNED_PAGES = 12
+
+_SCAN_READER = """\
+from pathlib import Path
+
+from liteparse import LiteParse
+
+def read_scan(target_pages=None):
+    source = next(path for path in Path.cwd().iterdir() if path.name != 'script.py')
+    scan = source.rename('scan.{suffix}')
+    return LiteParse(
+        ocr_backend='ocria-nano',
+        output_format='markdown',
+        image_mode='off',
+        keep_headers_footers=True,
+        continue_on_page_error=False,
+        ocr_failure_fatal=True,
+        target_pages=target_pages,
+    ).parse(scan).text
+"""
 # Serialize sandbox extraction runs per event loop so parallel imports do not starve on CPU.
 _SANDBOX_GATES: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
     WeakKeyDictionary()
@@ -81,7 +100,9 @@ async def unlock_import(conn: Connection, import_id: str, password: str) -> str:
     return await prepare_import(conn, import_id)
 
 
-async def inspect_import(conn: Connection, import_id: str) -> dict[str, Any]:
+async def inspect_import(
+    conn: Connection, import_id: str, *, sandbox_url: str, use_vision: bool = False
+) -> dict[str, Any]:
     """Inspect an import's file and return what the main agent needs next."""
     row = await conn.fetchrow(
         """
@@ -160,16 +181,39 @@ async def inspect_import(conn: Connection, import_id: str) -> dict[str, Any]:
             )
             await _set_status(conn, import_id, "failed", reason=reason)
             return {"ok": False, "error": reason}
-        if kind == "pdf":
-            rendered = await in_pdf_worker(lambda: render_pages(data))
-            images = [(page, "image/png") for page in rendered]
-        else:
-            media_type = image_media_type(data)
-            if media_type is None:
-                reason = "Use a PNG, JPEG, or WebP image of the statement."
-                await _set_status(conn, import_id, "failed", reason=reason)
-                return {"ok": False, "error": reason}
-            images = [(data, media_type)]
+        media_type = "application/pdf" if kind == "pdf" else image_media_type(data)
+        if media_type is None:
+            reason = "Use a PNG, JPEG, or WebP image of the statement."
+            await _set_status(conn, import_id, "failed", reason=reason)
+            return {"ok": False, "error": reason}
+        if not use_vision:
+            reader_code = _SCAN_READER.format(suffix=media_type.split("/")[1])
+            async with _sandbox_gate():
+                result = await sandbox_tools.run_python(
+                    conn,
+                    code=reader_code + "\nimport json\n"
+                    "Path('result.json').write_text(json.dumps(read_scan('1')[:3000]))\n",
+                    attachment_ids=[attachment_id],
+                    sandbox_url=sandbox_url,
+                )
+            preview = result["result_json"]
+            if result["ok"] and isinstance(preview, str) and preview.strip():
+                return {
+                    "ok": True,
+                    "import_id": import_id,
+                    "status": "ready_script",
+                    "attachment_id": attachment_id,
+                    "filename": filename,
+                    "kind": kind,
+                    "pages": pages or 1,
+                    "preview": preview,
+                    "reader_code": reader_code,
+                }
+        images = (
+            [(page, "image/png") for page in await in_pdf_worker(lambda: render_pages(data))]
+            if kind == "pdf"
+            else [(data, media_type)]
+        )
         return {
             "ok": True,
             "import_id": import_id,
