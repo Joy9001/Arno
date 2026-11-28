@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 from fastapi.testclient import TestClient
 
-from arno.api import auth
+from arno.api import auth, deps
 from arno.api.app import create_app
 from arno.api.deps import COOKIE_NAME, sign_session
 from tests.conftest import OWNER_EMAIL, PASSPHRASE
@@ -21,7 +21,7 @@ def _no_failure_delay(monkeypatch):
 
 def _client(settings, clean_database, **changes) -> TestClient:
     del clean_database
-    return TestClient(create_app(replace(settings, **changes)))
+    return TestClient(create_app(replace(settings, **changes)), client=("127.0.0.1", 50000))
 
 
 def test_the_owner_header_is_accepted(client):
@@ -124,8 +124,29 @@ def test_the_sandbox_network_cannot_borrow_the_owner_header(settings, clean_data
         inside.cookies.set(COOKIE_NAME, token)
         assert inside.get(PROTECTED).status_code == 403
         assert inside.post("/api/auth/login", json={"passphrase": PASSPHRASE}).status_code == 403
-    with TestClient(app, client=("10.89.251.7", 5000)) as outside:
+    with TestClient(app, client=("127.0.0.1", 5000)) as outside:
         assert outside.get(PROTECTED, headers=headers).status_code == 200
+
+
+def test_only_loopback_and_the_docker_gateway_can_vouch_for_the_header(
+    settings, clean_database, monkeypatch
+):
+    monkeypatch.setattr(deps, "docker_gateway", lambda: "172.18.0.1")
+    headers = {"Tailscale-User-Login": OWNER_EMAIL}
+    app = create_app(settings)
+    for peer, expected in [("172.18.0.1", 200), ("172.18.0.4", 401), ("testclient", 401)]:
+        with TestClient(app, client=(peer, 5000)) as client:
+            assert client.get(PROTECTED, headers=headers).status_code == expected, peer
+
+
+def test_the_gateway_comes_from_the_default_route():
+    table = (
+        "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n"
+        "eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"
+        "eth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"
+    )
+    assert deps.gateway_from_routes(table) == "172.18.0.1"
+    assert deps.gateway_from_routes(table.splitlines()[0]) is None
 
 
 @pytest.mark.parametrize("site", ["cross-site", "same-site"])

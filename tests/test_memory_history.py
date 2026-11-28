@@ -66,7 +66,7 @@ async def test_memories_survive_a_restart(session_client, settings, ledger):
     assert memory["previous"]["text"] == "Prefers tea"
     assert memory["previous"]["superseded_at"]
 
-    with TestClient(create_app(settings)) as restarted:
+    with TestClient(create_app(settings), client=("127.0.0.1", 50000)) as restarted:
         restarted.headers["Tailscale-User-Login"] = OWNER_EMAIL
         response = restarted.get("/api/preferences")
     assert response.status_code == 200, response.text

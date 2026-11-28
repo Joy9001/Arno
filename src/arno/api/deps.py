@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import hmac
+import logging
 import time
 from collections.abc import AsyncIterator
-from ipaddress import ip_address, ip_network
+from functools import cache
+from ipaddress import IPv4Address, ip_address, ip_network
+from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
 
@@ -15,6 +18,8 @@ from arno.agent.turns import Preparation, PreparationBusy
 from arno.db.conn import Connection, connect
 
 COOKIE_NAME = "arno_session"
+
+logger = logging.getLogger("arno.api.auth")
 
 
 async def db() -> AsyncIterator[Connection]:
@@ -67,11 +72,44 @@ def refuse_hostile(request: Request) -> None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Request refused.")
 
 
+def gateway_from_routes(table: str) -> str | None:
+    """The default route's gateway in a `/proc/net/route` table (addresses in little-endian hex)."""
+    for fields in (line.split() for line in table.splitlines()[1:]):
+        if len(fields) > 2 and fields[1] == "00000000" and fields[2] != "00000000":
+            return str(IPv4Address(bytes.fromhex(fields[2])[::-1]))
+    return None
+
+
+@cache
+def docker_gateway() -> str | None:
+    """Docker delivers published-port traffic from the host through this gateway.
+
+    On a bare host it is the LAN router instead, which cannot reach an API bound to loopback.
+    """
+    try:
+        return gateway_from_routes(Path("/proc/net/route").read_text())
+    except OSError:
+        return None
+
+
+def _from_tailscale_serve(request: Request) -> bool:
+    """`tailscale serve` reaches the API over loopback or the published port; a peer container
+    (`db`, `phoenix`, `ollama`, the sandbox) arrives from its own address and can't vouch."""
+    peer = request.client.host if request.client else ""
+    try:
+        return ip_address(peer).is_loopback or peer == docker_gateway()
+    except ValueError:
+        return False
+
+
 def identify(request: Request) -> dict[str, str | None] | None:
     settings = request.app.state.settings
     login = request.headers.get("tailscale-user-login", "").strip().lower()
     if settings.owner_email and login == settings.owner_email:
-        return {"method": "tailscale", "login": login}
+        if _from_tailscale_serve(request):
+            return {"method": "tailscale", "login": login}
+        peer = request.client.host if request.client else None
+        logger.warning("Ignored the owner's Tailscale header from untrusted peer %s", peer)
     token = request.cookies.get(COOKIE_NAME, "")
     if settings.passphrase and _cookie_valid(settings.passphrase, token):
         return {"method": "passphrase", "login": None}

@@ -108,9 +108,9 @@ before the November 2026 cleanup. "The walk" is the October system-design walk i
   `pg_dump | restic backup` inside `api` (`jobs/backup.py`), and `arno restore` reverses it.
 - **Tailscale identity is only as trusted as its ingress.** The `Tailscale-User-Login` header was
   parked because other containers on the Docker network could reach `api` and forge it. It is
-  now the main sign-in, and `api/deps.py` refuses only the sandbox subnet. This is still an open
-  risk from every other container on the default network (`db`, and `phoenix` and `ollama` when
-  their profiles run).
+  now the main sign-in, and `api/deps.py` honors it only from loopback or the Docker gateway, where
+  published-port traffic arrives. On Docker Desktop, `host.docker.internal` still lets any
+  container loop in through the host and arrive from the gateway, so that path stays open there.
 
 ## Web
 

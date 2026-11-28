@@ -68,7 +68,7 @@ warning.
 
 | Method | Design |
 |---|---|
-| Tailscale identity | `ARNO_OWNER_EMAIL` is set and the `Tailscale-User-Login` header equals it (trimmed, case-insensitive). `tailscale serve` adds the header. This is trustworthy only while `api` listens on loopback behind `tailscale serve`; a port reachable any other way lets a caller type the header |
+| Tailscale identity | `ARNO_OWNER_EMAIL` is set and the `Tailscale-User-Login` header equals it (trimmed, case-insensitive). `tailscale serve` adds the header. `api` honors it only from a loopback peer or the container's default gateway, which is where Docker delivers published-port traffic from the host; a peer container (`db`, `phoenix`, `ollama`) arrives from its own address and gets `401`. Uvicorn runs with `proxy_headers=False`, so `X-Forwarded-For` can't change the peer. This is trustworthy only while `api` listens on loopback behind `tailscale serve`. On Docker Desktop, any container can still loop in through `host.docker.internal` and the published port, arriving from the gateway |
 | Passphrase | `ARNO_PASSPHRASE` is set. `POST /api/auth/login` compares it with `hmac.compare_digest`, waits about one second on a miss, and sets `arno_session` to `<expiry>.<hmac>`, keyed from the passphrase. The cookie is `HttpOnly; SameSite=Strict`, `Secure` unless `ARNO_COOKIE_SECURE=0`, and lives `ARNO_SESSION_TTL_DAYS`. Changing the passphrase signs every device out |
 
 Two checks run before either method, in `api/deps.py`:

@@ -109,6 +109,9 @@ def serve(
         port=port,
         reload=reload,
         log_level="info",
+        # The identity check needs the real peer; uvicorn would otherwise take a loopback peer's
+        # X-Forwarded-For (from `tailscale serve`) as the client address.
+        proxy_headers=False,
     )
 
 
