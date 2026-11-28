@@ -188,7 +188,13 @@ def check_statement(
         ok = bool(result["total_ok"]) and result.get("chain_ok") is not False
         if period and not result.get("dates_in_period"):
             ok = False
-            result["reason"] = "dates outside the statement period"
+            start, end = str(period[0]), str(period[1])
+            outside = [day for day in dates if not (start <= day <= end)][:3]
+            result["reason"] = (
+                f"dates outside the statement period ({', '.join(outside)} not in {start}..{end}); "
+                "for billed card EMI instalments showing an earlier purchase date, date the row "
+                "inside the statement period and keep the original purchase date in description"
+            )
         # A period that has not ended yet cannot be checked against a ledger that is still
         # moving, and committing it would pin a balance for days that have not happened. A
         # corrupt export (or a mistyped year) is the usual cause.
@@ -236,7 +242,7 @@ def opening_is_evidenced(
         and check.get("opening_paise") == manual
     ):
         return True
-    if check.get("opening_source") == "ledger":
+    if check.get("opening_source") in ("ledger", "cycle-only"):
         anchor = account.get("statement_balance_paise")
         as_of = account.get("statement_balance_as_of")
         if isinstance(as_of, str):

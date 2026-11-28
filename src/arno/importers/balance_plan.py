@@ -15,6 +15,11 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator
 
 from arno.db.conn import Connection
+from arno.importers.reconcile import (
+    counterparty_period_closed,
+    find_counterparty_matches,
+    transfer_counterparty_id,
+)
 from arno.india.formatting import format_paise
 from arno.ledger.audit import write_group
 from arno.ledger.common import system_account
@@ -41,6 +46,8 @@ class BalancePlan(BaseModel):
     period_start: date | None = None
     period_end: date | None = None
     closing_adjustment_paise: int = 0
+    opening_adjustment_paise: int = 0
+    counterparty_warnings: list[str] = Field(default_factory=list)
     stated_balance: tuple[int, int] | None = None
     groups: list[str] = Field(default_factory=list)
     review: dict[str, Any] = Field(default_factory=dict)
@@ -249,6 +256,16 @@ def closing_adjustment_reason(difference: int, day: date) -> str:
     return (
         f"The statement's closing balance is {format_paise(abs(difference))} {side} the ledger "
         f"at {day.isoformat()}, so committing it books that difference as a visible balance "
+        "adjustment."
+    )
+
+
+def opening_adjustment_reason(difference: int, day: date) -> str:
+    """Why a commit books an opening gap adjustment when prior movements already exist."""
+    side = "above" if difference > 0 else "below"
+    return (
+        f"The statement's opening balance is {format_paise(abs(difference))} {side} the ledger "
+        f"before {day.isoformat()}, so committing it books that gap as a visible balance "
         "adjustment."
     )
 
@@ -524,6 +541,84 @@ async def _forecast_delta(
     return delta
 
 
+async def _has_prior_activity(conn: Connection, account_id: str, day: date) -> bool:
+    """Whether `account_id` already has non-adjustment movements before `day`."""
+    return bool(
+        await conn.fetchval(
+            """
+            SELECT EXISTS (
+                SELECT 1
+                FROM movement_legs ml
+                JOIN movements m ON m.id = ml.movement_id
+                WHERE (ml.from_account_id = $1 OR ml.to_account_id = $1)
+                  AND m.date < $2
+                  AND m.kind <> 'adjustment'
+            )
+            """,
+            account_id,
+            day,
+        )
+    )
+
+
+async def _forecast_counterparty_warnings(
+    conn: Connection, account: dict[str, Any], lines: list[dict[str, Any]]
+) -> list[str]:
+    """Warn before commit when a transfer hits a closed counterparty statement with no match."""
+    warnings: list[str] = []
+    only_card = False
+    if account.get("kind") == "card":
+        only_card = (
+            int(
+                await conn.fetchval("SELECT count(*) FROM accounts WHERE active AND kind = 'card'")
+                or 0
+            )
+            == 1
+        )
+    used: set[str] = set()
+    names: dict[str, str] = {}
+    for line in lines:
+        if line.get("match_state") == "ignored" or line.get("movement_id"):
+            continue
+        cp_id = transfer_counterparty_id(line, account, confirmed_only=True)
+        if not cp_id:
+            continue
+        amount = int(line["amount_paise"])
+        matches = await find_counterparty_matches(
+            conn,
+            source_account_id=cp_id,
+            target_account_id=account["id"],
+            day=line["date"],
+            amount_paise=amount,
+            target_account=account,
+            only_card=only_card,
+            exclude_movement_ids=used,
+        )
+        if len(matches) == 1:
+            used.add(str(matches[0]["id"]))
+            continue
+        if len(matches) > 1:
+            warnings.append(
+                f"More than one movement on the other account matches {format_paise(abs(amount))} "
+                f"around {line['date'].isoformat()}."
+            )
+            continue
+        closed = await counterparty_period_closed(conn, cp_id, line["date"])
+        if closed is not None:
+            if cp_id not in names:
+                names[cp_id] = (
+                    await conn.fetchval("SELECT name FROM v_accounts WHERE id = $1", cp_id)
+                    or "the other account"
+                )
+            warnings.append(
+                f"No matching movement of {format_paise(abs(amount))} was found on {names[cp_id]} "
+                f"inside its committed statement ({closed['period_start'].isoformat()} to "
+                f"{closed['period_end'].isoformat()}); committing creates a new transfer that "
+                f"changes {names[cp_id]}'s balance."
+            )
+    return warnings
+
+
 async def plan_balances(
     conn: Connection,
     *,
@@ -549,10 +644,13 @@ async def plan_balances(
     account_id = account["id"]
     opening = statement_opening(check)
     opening_delta = 0
+    opening_gap = 0
     superseded: list[dict[str, Any]] = []
     if opening is not None and start is not None:
         superseded = await _superseded_anchors(conn, account_id, start, end or start)
         opening_delta = opening - await _account_balance_at(conn, account_id, start, before=True)
+        if opening_delta and await _has_prior_activity(conn, account_id, start):
+            opening_gap = opening_delta
 
     if not book:
         adjustment = 0
@@ -568,11 +666,14 @@ async def plan_balances(
             period_start=start,
             period_end=end,
         )
+        warnings = await _forecast_counterparty_warnings(conn, account, lines)
         return BalancePlan(
             closing=closing,
             period_start=start,
             period_end=end,
             closing_adjustment_paise=adjustment,
+            opening_adjustment_paise=opening_gap,
+            counterparty_warnings=warnings,
             stated_balance=conflict,
         )
 
@@ -586,6 +687,11 @@ async def plan_balances(
         raise ConflictLedgerError(
             stated_balance_reason(stated, account["statement_balance_as_of"], shown),
             details={"stated_balance_paise": stated, "statement_balance_paise": shown},
+        )
+    if opening_gap and start is not None and not adjustment_confirmed:
+        raise ConflictLedgerError(
+            opening_adjustment_reason(opening_gap, start) + " Confirm the adjustment first.",
+            details={"opening_adjustment_paise": opening_gap, "adjustment_confirmed": False},
         )
     import_id = str(row["id"])
     groups: list[str] = []
@@ -724,6 +830,7 @@ __all__ = [
     "closing_adjustment_reason",
     "closing_source_reason",
     "line_date_or_none",
+    "opening_adjustment_reason",
     "plan_balances",
     "resolve_balance_window",
     "restore_account_balance",

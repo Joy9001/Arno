@@ -928,6 +928,46 @@ async def _check_imports(conn: Connection) -> None:
             (str(row["id"]),),
         )
 
+    drifted_imports = await conn.fetch(
+        """
+        SELECT i.id, i.account_id, i.period_end, i.closing_balance_paise,
+               vb.balance_paise AS ledger_closing
+        FROM imports i
+        JOIN LATERAL (
+            SELECT v.balance_paise
+            FROM v_balances v
+            WHERE v.account_id = i.account_id AND v.as_of <= i.period_end
+            ORDER BY v.as_of DESC
+            LIMIT 1
+        ) vb ON true
+        WHERE i.status = 'committed'
+          AND i.undone_at IS NULL
+          AND i.account_id IS NOT NULL
+          AND i.period_end IS NOT NULL
+          AND i.closing_balance_paise IS NOT NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM imports newer
+              WHERE newer.account_id = i.account_id
+                AND newer.status = 'committed'
+                AND newer.undone_at IS NULL
+                AND newer.id <> i.id
+                AND newer.period_start <= i.period_end
+                AND newer.period_end >= i.period_end
+                AND (newer.committed_at, newer.id) > (i.committed_at, i.id)
+          )
+          AND vb.balance_paise <> i.closing_balance_paise
+        ORDER BY i.period_end, i.id
+        """
+    )
+    for row in drifted_imports:
+        _expect(
+            False,
+            "committed_statement_balance_drift",
+            f"import {row['id']} closed at {int(row['closing_balance_paise'])} on "
+            f"{row['period_end']}, but v_balances is {int(row['ledger_closing'])}",
+            (str(row["id"]), str(row["account_id"])),
+        )
+
 
 # --- h. undo log ------------------------------------------------------------------------------
 

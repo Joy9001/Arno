@@ -891,10 +891,16 @@ export function ImportsPanel({
     selectedLines.filter((line) => line.match_state === "ambiguous").length;
   const decisions = ambiguousCount + pendingTransferCount + pendingCreditCount;
   const closingAdjustment = selected?.closing_adjustment_paise ?? 0;
+  const openingAdjustment = selected?.opening_adjustment_paise ?? 0;
+  const counterpartyWarnings = selected?.counterparty_warnings ?? [];
   // A stated balance the statement disagrees with is the same confirmation as a closing
   // adjustment: the statement wins, but only the user's yes may replace their own figure.
   const statedBalanceReason = selected?.stated_balance_reason ?? null;
-  const needsConfirmation = closingAdjustment !== 0 || statedBalanceReason !== null;
+  const needsConfirmation =
+    closingAdjustment !== 0 ||
+    openingAdjustment !== 0 ||
+    statedBalanceReason !== null ||
+    counterpartyWarnings.length > 0;
   const refreshSelected = useCallback(async () => {
     const id = selected?.import_id;
     if (!id) return;
@@ -1577,7 +1583,11 @@ export function ImportsPanel({
                     <span className="fine">
                       {closingAdjustment !== 0
                         ? formatPaise(closingAdjustment)
-                        : formatPaise(selected.stated_balance_paise ?? 0)}
+                        : openingAdjustment !== 0
+                          ? formatPaise(openingAdjustment)
+                          : counterpartyWarnings.length > 0
+                            ? `${counterpartyWarnings.length} ${counterpartyWarnings.length === 1 ? "warning" : "warnings"}`
+                            : formatPaise(selected.stated_balance_paise ?? 0)}
                     </span>
                   </div>
                   {closingAdjustment !== 0 && (
@@ -1588,9 +1598,24 @@ export function ImportsPanel({
                         )} difference from your ledger as a visible balance adjustment.`}
                     </p>
                   )}
+                  {openingAdjustment !== 0 && (
+                    <p className="muted">
+                      {selected.opening_adjustment_reason ??
+                        `Committing this statement books an opening gap adjustment of ${formatPaise(
+                          openingAdjustment,
+                        )}.`}
+                    </p>
+                  )}
+                  {counterpartyWarnings.map((warning) => (
+                    <p key={warning} className="muted">
+                      {warning}
+                    </p>
+                  ))}
                   {statedBalanceReason && <p className="muted">{statedBalanceReason}</p>}
                   <p className="fine">
-                    {closingAdjustment !== 0 ? "A balance adjustment is not spending. " : ""}
+                    {closingAdjustment !== 0 || openingAdjustment !== 0
+                      ? "A balance adjustment is not spending. "
+                      : ""}
                     Commit asks you to confirm this first.
                   </p>
                 </section>
@@ -1654,7 +1679,11 @@ export function ImportsPanel({
                         <Dialog.Title>
                           {closingAdjustment !== 0
                             ? `Book a ${formatPaise(closingAdjustment)} balance adjustment?`
-                            : "Replace your stated balance?"}
+                            : openingAdjustment !== 0
+                              ? `Book a ${formatPaise(openingAdjustment)} opening adjustment?`
+                              : counterpartyWarnings.length > 0
+                                ? "Commit with unmatched counterparty transfers?"
+                                : "Replace your stated balance?"}
                         </Dialog.Title>
                         <p className="muted">
                           {closingAdjustment !== 0
@@ -1662,15 +1691,37 @@ export function ImportsPanel({
                               `The statement's closing balance differs from your ledger by ${formatPaise(
                                 closingAdjustment,
                               )}.`)
-                            : statedBalanceReason}
+                            : openingAdjustment !== 0
+                              ? (selected.opening_adjustment_reason ??
+                                `The statement's opening balance differs from your ledger by ${formatPaise(
+                                  openingAdjustment,
+                                )}.`)
+                              : counterpartyWarnings.length > 0
+                                ? counterpartyWarnings[0]
+                                : statedBalanceReason}
                         </p>
-                        {closingAdjustment !== 0 && statedBalanceReason && (
-                          <p className="muted">{statedBalanceReason}</p>
+                        {closingAdjustment !== 0 && openingAdjustment !== 0 && (
+                          <p className="muted">
+                            {selected.opening_adjustment_reason ??
+                              `Opening gap adjustment: ${formatPaise(openingAdjustment)}.`}
+                          </p>
                         )}
+                        {(closingAdjustment !== 0 || openingAdjustment !== 0) &&
+                          counterpartyWarnings.map((warning) => (
+                            <p key={warning} className="muted">
+                              {warning}
+                            </p>
+                          ))}
+                        {(closingAdjustment !== 0 ||
+                          openingAdjustment !== 0 ||
+                          counterpartyWarnings.length > 0) &&
+                          statedBalanceReason && <p className="muted">{statedBalanceReason}</p>}
                         <p className="fine">
-                          {closingAdjustment !== 0
+                          {closingAdjustment !== 0 || openingAdjustment !== 0
                             ? "Committing books that difference as a visible balance adjustment, never as spending."
-                            : "Committing replaces your stated figure with the statement's. The change stays visible in the ledger history."}
+                            : counterpartyWarnings.length > 0
+                              ? "Committing creates new transfer(s) on the other account."
+                              : "Committing replaces your stated figure with the statement's. The change stays visible in the ledger history."}
                         </p>
                         <div className="row-actions">
                           <button
@@ -1686,8 +1737,10 @@ export function ImportsPanel({
                                 <Busy />
                                 Committing…
                               </>
-                            ) : closingAdjustment !== 0 ? (
+                            ) : closingAdjustment !== 0 || openingAdjustment !== 0 ? (
                               "Book adjustment and commit"
+                            ) : counterpartyWarnings.length > 0 ? (
+                              "Commit anyway"
                             ) : (
                               "Replace and commit"
                             )}

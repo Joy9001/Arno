@@ -212,6 +212,10 @@ class MovementChanges(WriteModel):
         ),
     )
     account: str | None = Field(default=None, description="New account name.")
+    transfer_account: str | None = Field(
+        default=None,
+        description="Convert an expense or income into a transfer with this other account.",
+    )
     delete: bool = Field(default=False, description="Delete the movement; undo restores it.")
     schedule_payment: SchedulePaymentChange | None = Field(
         default=None,
@@ -1462,6 +1466,8 @@ async def correct_movement(
                 mapped["category_id"] = await _resolve_category_id(conn, value)
             elif key == "account":
                 mapped["account_id"] = await resolve_account_id(conn, value)
+            elif key == "transfer_account":
+                mapped["transfer_account_id"] = await resolve_account_id(conn, value)
             elif key == "amount_rupees":
                 mapped["amount_paise"] = _rupees(value)
             elif key == "my_share_rupees":

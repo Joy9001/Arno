@@ -395,3 +395,51 @@ async def test_an_own_account_transfer_does_not_pay_a_family_transfer_obligation
         await link_payment(
             ledger, schedule_id=schedule["id"], due_date=due, movement_id=movement["id"]
         )
+
+
+async def test_correct_movement_converts_expense_to_transfer_and_undo_restores(ledger):
+    bank = await _bank(ledger, "SBI bank")
+    card = await create_account(
+        ledger,
+        kind="card",
+        name="Slice Card",
+        credit_limit_paise=1_500_000,
+        statement_day=25,
+        due_day=9,
+    )
+    food = await ledger.fetchrow("SELECT id FROM categories WHERE name = 'Food & Dining'")
+    expense = await write_tools.record_movement(
+        ledger,
+        {
+            "kind": "expense",
+            "amount_rupees": "428.00",
+            "account": bank["name"],
+            "description": "slice ccrepaymen",
+            "category": "Food & Dining",
+            "date": today().isoformat(),
+        },
+        message_id=None,
+        conversation_id=None,
+        not_duplicate=True,
+    )
+    assert food is not None
+    assert await _spending(ledger) == 42_800
+
+    result = await write_tools.correct_movement(
+        ledger,
+        movement_id=expense["movement_id"],
+        changes={"transfer_account": card["name"]},
+    )
+
+    assert result["status"] == "corrected"
+    assert result["movement"]["kind"] == "transfer"
+    assert result["movement"]["category_name"] is None
+    assert await _spending(ledger) == 0
+    assert await _balance(ledger, bank["id"]) == 10_000_000 - 42_800
+    assert await _balance(ledger, card["id"]) == 42_800
+    _clean(await check_ledger(ledger))
+
+    await undo_group(ledger, result["undo_id"])
+    assert await _spending(ledger) == 42_800
+    assert await _balance(ledger, card["id"]) == 0
+    _clean(await check_ledger(ledger))

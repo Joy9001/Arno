@@ -345,6 +345,89 @@ async def test_open_import_opens_once_and_never_resets_a_review(ledger):
     assert await ledger.fetchval("SELECT status FROM imports") == "review"
 
 
+def test_check_statement_out_of_period_includes_offending_dates_and_emi_guidance():
+    from arno.importers.checks import check_statement
+
+    result = check_statement(
+        [{"date": "2026-07-12", "debit": 280_497, "credit": 0}],
+        opening=0,
+        closing=-280_497,
+        period=("2026-07-25", "2026-08-24"),
+        manual_opening=0,
+    )
+    assert result["status"] == "DISCREPANCY"
+    assert "2026-07-12" in result["reason"]
+    assert "EMI" in result["reason"]
+
+
+async def test_cycle_only_card_statement_verifies_after_unpaid_prior_cycle(ledger):
+    from arno.importers.commit import commit_import
+    from arno.importers.pipeline import import_payload
+    from arno.ledger.movements import record_transfer
+
+    bank = await helpers.bank(ledger, name="SBI Savings", institution="SBI", last4="8008")
+    card = await helpers.card(ledger, last4="3753")
+
+    # Cycle 1 (Jun): unpaid closing balance -202300 (-₹2,023.00).
+    imp1 = await helpers.upload(ledger, b"slice-jun\n", account_id=card["id"])
+    stmt1 = ExtractedStatement(
+        account=ExtractedAccount(name=card["name"], institution="Slice", account_number="3753"),
+        opening=0,
+        closing=-202_300,
+        period_start="2026-05-25",
+        period_end="2026-06-24",
+        rows=[ExtractedRow(date="2026-06-05", description="June spend", debit=202_300)],
+    )
+    res1 = await submit_import(ledger, imp1, statement=stmt1, sandbox_url="http://sandbox:8001")
+    assert res1["status"] == "review"
+    await set_manual_opening(ledger, import_id=imp1, opening_paise=0)
+    await commit_import(ledger, imp1)
+
+    # User paid the June bill from SBI before Cycle 2's end.
+    await record_transfer(
+        ledger,
+        date=date(2026, 7, 7),
+        description="Repayment",
+        from_account_id=bank["id"],
+        to_account_id=card["id"],
+        amount_paise=202_300,
+    )
+
+    # Cycle 2 (Jul): cycle-only statement where 0 - 679892 == -679892 (omits prior -202300 & repay).
+    imp2 = await helpers.upload(ledger, b"slice-jul\n", account_id=card["id"])
+    stmt2 = ExtractedStatement(
+        account=ExtractedAccount(name=card["name"], institution="Slice", account_number="3753"),
+        opening=None,
+        closing=-679_892,
+        period_start="2026-06-25",
+        period_end="2026-07-24",
+        rows=[ExtractedRow(date="2026-07-10", description="July spend", debit=679_892)],
+    )
+    res2 = await submit_import(ledger, imp2, statement=stmt2, sandbox_url="http://sandbox:8001")
+    assert res2["status"] == "review"
+    assert res2["check"] == "VERIFIED"
+    assert res2["opening_source"] == "cycle-only"
+
+    payload2 = await import_payload(ledger, imp2)
+    assert payload2["opening_adjustment_paise"] == 0
+    assert payload2["closing_adjustment_paise"] == 0
+    committed = await commit_import(ledger, imp2)
+    assert committed["adjustment_paise"] == 0
+
+    # If a cycle row (e.g. EMI) is missing, cycle_check also fails total_ok and rejects the import.
+    imp3 = await helpers.upload(ledger, b"slice-aug\n", account_id=card["id"])
+    stmt3 = ExtractedStatement(
+        account=ExtractedAccount(name=card["name"], institution="Slice", account_number="3753"),
+        opening=None,
+        closing=-500_000,
+        period_start="2026-07-25",
+        period_end="2026-08-24",
+        rows=[ExtractedRow(date="2026-08-05", description="Aug spend", debit=219_503)],
+    )
+    res3 = await submit_import(ledger, imp3, statement=stmt3, sandbox_url="http://sandbox:8001")
+    assert res3["ok"] is False
+
+
 async def test_import_statement_opens_an_import_from_an_attachment_id(ledger):
     attachment_id = await helpers.attachment(ledger, sbi_csv())
 

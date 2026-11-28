@@ -421,9 +421,15 @@ async def import_statement(
       `import_statement(import_id, statement=...)`. If OCR cannot read or verify the scan, call
       `import_statement(import_id, use_vision=True)` to inspect it as page images.
 
-    Use `null` for a missing printed opening. Pass `account_id` when creating or disambiguating
-    the target account. If checks or the script fail, the exact error is returned so you can fix
-    it or ask the user. Cards appear for a password unlock, missing opening, or review/commit.
+    Use `null` for a missing printed opening. For billed card EMI instalments that print an
+    earlier purchase date, date the row inside `[period_start, period_end]` and keep the original
+    purchase date in `description` — never drop EMI rows or fold them into `opening`. Pass
+    `account_id` when creating or disambiguating the target account. If checks or the script fail,
+    the exact error is returned so you can fix it or ask the user. Cards appear for a password
+    unlock, missing opening, or review/commit. Note that the review card's opening input asks for
+    a card's amount owed as a positive number (the server negates it to ledger sign). If an open
+    `import_id` is not a statement (such as a partial screenshot), submit
+    `statement={"is_statement": False}` to close it.
 
     Inspect an existing review by ID for its current opening status. `opening_required` means the
     user still needs to confirm or correct the opening on the card, even if the arithmetic passed.

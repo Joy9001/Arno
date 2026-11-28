@@ -21,10 +21,13 @@ from arno.importers.balance_plan import plan_balances, restore_account_balance
 from arno.importers.baselines import handle_recompute_baselines
 from arno.importers.checks import opening_is_evidenced
 from arno.importers.reconcile import (
+    counterparty_period_closed,
     credit_decision_required,
+    find_counterparty_matches,
     release_suppressed_duplicates,
     rematch_new_lines,
 )
+from arno.india.formatting import format_paise
 from arno.jobs.background import spawn
 from arno.jobs.patterns import handle_pattern_detection
 from arno.ledger import movements as movements_mod
@@ -81,12 +84,97 @@ async def _capture_statement_line(
     return group.group_id
 
 
+async def _commit_transfer_line(
+    conn: Connection,
+    *,
+    line: dict[str, Any],
+    account: dict[str, Any],
+    counterparty_id: str,
+    amount: int,
+    description: str,
+    payee_groups: list[str],
+    only_card: bool,
+    used_movements: set[str],
+    adjustment_confirmed: bool,
+) -> dict[str, Any]:
+    """Reconcile a transfer/repayment against the counterparty account before creating a new leg."""
+    matches = await find_counterparty_matches(
+        conn,
+        source_account_id=counterparty_id,
+        target_account_id=account["id"],
+        day=line["date"],
+        amount_paise=amount,
+        target_account=account,
+        only_card=only_card,
+        exclude_movement_ids=used_movements,
+    )
+    if len(matches) == 1:
+        matched_id = str(matches[0]["id"])
+        used_movements.add(matched_id)
+        groups = list(payee_groups)
+        if matches[0]["kind"] != "transfer":
+            corrected = await movements_mod.correct_movement(
+                conn,
+                matched_id,
+                changes={"transfer_account_id": account["id"]},
+                actor="user",
+            )
+            groups.append(str(corrected["undo_id"]))
+        capture_group = await _capture_statement_line(conn, movement_id=matched_id, line=line)
+        groups.append(capture_group)
+        return {"id": matched_id, "undo_id": groups}
+    if len(matches) > 1:
+        raise ConflictLedgerError(
+            f"More than one movement on the other account matches {format_paise(abs(amount))} "
+            f"around {line['date'].isoformat()}. Reconcile it before committing.",
+            details={"line": line["id"], "candidates": [str(m["id"]) for m in matches]},
+        )
+    closed = await counterparty_period_closed(conn, counterparty_id, line["date"])
+    if closed is not None and not adjustment_confirmed:
+        cp_name = (
+            await conn.fetchval("SELECT name FROM v_accounts WHERE id = $1", counterparty_id)
+            or "the other account"
+        )
+        raise ConflictLedgerError(
+            f"No matching movement of {format_paise(abs(amount))} was found on {cp_name} inside "
+            f"its committed statement ({closed['period_start'].isoformat()} to "
+            f"{closed['period_end'].isoformat()}). Committing creates a new transfer that changes "
+            f"{cp_name}'s balance. Confirm the adjustment first.",
+            details={
+                "line": line["id"],
+                "counterparty_account_id": counterparty_id,
+                "adjustment_confirmed": False,
+            },
+        )
+    if amount < 0:
+        from_id, to_id = account["id"], counterparty_id
+    else:
+        from_id, to_id = counterparty_id, account["id"]
+    transfer = await movements_mod.record_transfer(
+        conn,
+        from_account_id=from_id,
+        to_account_id=to_id,
+        amount_paise=abs(amount),
+        description=description,
+        date=line["date"],
+        idempotency_key=f"stmt:{line['id']}",
+        actor="user",
+    )
+    capture_group = await _capture_statement_line(conn, movement_id=str(transfer["id"]), line=line)
+    return {"id": transfer["id"], "undo_id": [*payee_groups, transfer["undo_id"], capture_group]}
+
+
 async def _new_movement(
     conn: Connection,
     *,
     line: dict[str, Any],
     account: dict[str, Any],
+    only_card: bool = False,
+    used_movements: set[str] | None = None,
+    adjustment_confirmed: bool = False,
 ) -> dict[str, Any]:
+    if used_movements is None:
+        used_movements = set()
     amount = int(line["amount_paise"])
     if amount == 0:
         raise InvalidLedgerError("A statement line with no amount cannot be committed")
@@ -122,27 +210,18 @@ async def _new_movement(
     if other_id and str(other_id) != str(account["id"]):
         other = await conn.fetchrow("SELECT id FROM accounts WHERE id = $1 AND active", other_id)
     if other is not None:
-        if amount < 0:
-            from_id, to_id = account["id"], other["id"]
-        else:
-            from_id, to_id = other["id"], account["id"]
-        transfer = await movements_mod.record_transfer(
+        return await _commit_transfer_line(
             conn,
-            from_account_id=from_id,
-            to_account_id=to_id,
-            amount_paise=abs(amount),
+            line=line,
+            account=account,
+            counterparty_id=str(other["id"]),
+            amount=amount,
             description=description,
-            date=line["date"],
-            idempotency_key=f"stmt:{line['id']}",
-            actor="user",
+            payee_groups=payee_groups,
+            only_card=only_card,
+            used_movements=used_movements,
+            adjustment_confirmed=adjustment_confirmed,
         )
-        capture_group = await _capture_statement_line(
-            conn, movement_id=str(transfer["id"]), line=line
-        )
-        return {
-            "id": transfer["id"],
-            "undo_id": [*payee_groups, transfer["undo_id"], capture_group],
-        }
     credit_kind = detail.get("credit_kind")
     if amount > 0 and account["kind"] == "card":
         if credit_kind not in ("refund", "transfer", "income"):
@@ -171,23 +250,18 @@ async def _new_movement(
             source_id = detail.get("credit_source_account_id")
             if not source_id:
                 raise InvalidLedgerError("Choose the account that paid this card")
-            transfer = await movements_mod.record_transfer(
+            return await _commit_transfer_line(
                 conn,
-                from_account_id=source_id,
-                to_account_id=account["id"],
-                amount_paise=amount,
+                line=line,
+                account=account,
+                counterparty_id=str(source_id),
+                amount=amount,
                 description=description,
-                date=line["date"],
-                idempotency_key=f"stmt:{line['id']}",
-                actor="user",
+                payee_groups=payee_groups,
+                only_card=only_card,
+                used_movements=used_movements,
+                adjustment_confirmed=adjustment_confirmed,
             )
-            capture_group = await _capture_statement_line(
-                conn, movement_id=str(transfer["id"]), line=line
-            )
-            return {
-                "id": transfer["id"],
-                "undo_id": [*payee_groups, transfer["undo_id"], capture_group],
-            }
     if amount < 0:
         record = await movements_mod.record_expense(
             conn,
@@ -252,12 +326,30 @@ async def lock_account_and_import(conn: Connection, import_id: str) -> dict[str,
     retry, and two concurrent commits book once.
     """
     account_id = await conn.fetchval("SELECT account_id FROM imports WHERE id = $1", import_id)
+    counterparty_rows = await conn.fetch(
+        """
+        SELECT DISTINCT cid
+        FROM statement_lines sl,
+             LATERAL (
+                 VALUES (sl.match_detail ->> 'suggested_transfer_account_id'),
+                        (sl.match_detail ->> 'credit_source_account_id')
+             ) AS v(cid)
+        WHERE sl.import_id = $1 AND sl.match_state <> 'ignored' AND cid IS NOT NULL
+        """,
+        import_id,
+    )
+    lock_ids = {str(r["cid"]) for r in counterparty_rows if r["cid"]}
     if account_id is not None:
-        await conn.fetchval("SELECT id FROM accounts WHERE id = $1 FOR UPDATE", account_id)
+        lock_ids.add(str(account_id))
+    if lock_ids:
+        await conn.fetch(
+            "SELECT id FROM accounts WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE",
+            sorted(lock_ids),
+        )
     row = await conn.fetchrow("SELECT * FROM imports WHERE id = $1 FOR UPDATE", import_id)
     if row is None:
         return None
-    if row["account_id"] is not None and row["account_id"] != account_id:
+    if row["account_id"] is not None and str(row["account_id"]) not in lock_ids:
         # An extraction re-bound the import while this waited for its row: take that gate too.
         await conn.fetchval("SELECT id FROM accounts WHERE id = $1 FOR UPDATE", row["account_id"])
     return row
@@ -399,6 +491,13 @@ async def _commit(
             "Choose the account that paid each card repayment on the review screen first.",
             details={"invalid_credit_sources": invalid_sources},
         )
+    only_card = False
+    if account["kind"] == "card":
+        card_count = await conn.fetchval(
+            "SELECT count(*) FROM accounts WHERE active AND kind = 'card'"
+        )
+        only_card = int(card_count or 0) == 1
+    used_counterparty_movements: set[str] = set()
     group_ids = [str(group) for group in (row["commit_groups"] or [])]
     committed_lines = 0
     for line in lines:
@@ -450,7 +549,14 @@ async def _commit(
             )
             committed_lines += 1
             continue
-        result = await _new_movement(conn, line=line, account=account)
+        result = await _new_movement(
+            conn,
+            line=line,
+            account=account,
+            only_card=only_card,
+            used_movements=used_counterparty_movements,
+            adjustment_confirmed=adjustment_confirmed,
+        )
         movement_id = str(result["id"])
         group_ids.extend(str(part) for part in result["undo_id"])
 

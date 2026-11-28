@@ -320,6 +320,11 @@ export type ImportRecord = {
   /** The difference a commit would book as a balance adjustment, and the host's reason. */
   closing_adjustment_paise: number;
   closing_adjustment_reason: string | null;
+  /** An opening gap against prior ledger activity that needs confirmation before booking. */
+  opening_adjustment_paise?: number;
+  opening_adjustment_reason?: string | null;
+  /** Warnings about transfer/repayment lines against closed counterparty statements. */
+  counterparty_warnings?: string[];
   /** A stated balance the statement's own rows disagree with, and the host's sentence. */
   stated_balance_paise: number | null;
   stated_balance_as_of: string | null;

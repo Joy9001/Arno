@@ -597,3 +597,96 @@ async def test_adjustments_are_found_by_their_import_not_by_their_label(ledger):
 
     assert not await live(opening_id)  # the older rows explain it, so it was found and deleted
     assert await live(decoy_id)  # a label is no longer a claim on a movement
+
+
+async def test_opening_gap_after_prior_activity_requires_confirmation(ledger):
+    import pytest
+
+    from arno.importers.pipeline import import_payload
+    from arno.ledger.errors import ConflictLedgerError
+
+    created = await create_account(
+        ledger,
+        kind="card",
+        name="Slice Card",
+        institution="Slice",
+        last4="3753",
+        credit_limit_paise=1_500_000,
+        statement_day=25,
+        due_day=9,
+    )
+    card = await ledger.fetchrow("SELECT * FROM accounts WHERE id = $1", created["id"])
+    first = await _review(
+        ledger,
+        card,
+        [_row("2026-06-10", "Zomato", debit=202_300)],
+        start=date(2026, 5, 25),
+        end=date(2026, 6, 24),
+        opening=0,
+        closing=-202_300,
+        opening_source="manual",
+    )
+    await commit_import(ledger, first)
+
+    # Next statement opens at 0 even though June closed at -202,300 (an omitted repayment).
+    second = await _review(
+        ledger,
+        card,
+        [_row("2026-07-10", "Swiggy", debit=100_000)],
+        start=date(2026, 6, 25),
+        end=date(2026, 7, 24),
+        opening=0,
+        closing=-100_000,
+        opening_source="manual",
+    )
+    payload = await import_payload(ledger, second)
+    assert payload["opening_adjustment_paise"] == 202_300
+    assert payload["opening_adjustment_reason"]
+
+    with pytest.raises(ConflictLedgerError, match="Confirm the adjustment first"):
+        await commit_import(ledger, second)
+
+    await commit_import(ledger, second, adjustment_confirmed=True)
+    assert await check_ledger(ledger) == []
+
+
+async def test_chaining_statements_require_no_opening_confirmation(ledger):
+    from arno.importers.pipeline import import_payload
+
+    created = await create_account(
+        ledger,
+        kind="card",
+        name="Slice Card",
+        institution="Slice",
+        last4="3753",
+        credit_limit_paise=1_500_000,
+        statement_day=25,
+        due_day=9,
+    )
+    card = await ledger.fetchrow("SELECT * FROM accounts WHERE id = $1", created["id"])
+    first = await _review(
+        ledger,
+        card,
+        [_row("2026-06-10", "Zomato", debit=202_300)],
+        start=date(2026, 5, 25),
+        end=date(2026, 6, 24),
+        opening=0,
+        closing=-202_300,
+        opening_source="manual",
+    )
+    await commit_import(ledger, first)
+
+    second = await _review(
+        ledger,
+        card,
+        [_row("2026-07-10", "Swiggy", debit=100_000)],
+        start=date(2026, 6, 25),
+        end=date(2026, 7, 24),
+        opening=-202_300,
+        closing=-302_300,
+        opening_source="manual",
+    )
+    payload = await import_payload(ledger, second)
+    assert payload["opening_adjustment_paise"] == 0
+    await commit_import(ledger, second)
+    assert await check_ledger(ledger) == []

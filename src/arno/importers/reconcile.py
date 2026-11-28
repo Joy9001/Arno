@@ -746,12 +746,129 @@ async def _classify_credit(
     )
 
 
+def transfer_counterparty_id(
+    line: dict[str, Any], account: dict[str, Any], *, confirmed_only: bool = False
+) -> str | None:
+    """The other account named by a confirmed transfer or card-repayment classification."""
+    detail = line.get("match_detail") or {}
+    suggested = detail.get("suggested_transfer_account_id")
+    if (
+        suggested
+        and str(suggested) != str(account["id"])
+        and (not confirmed_only or detail.get("transfer_confirmed"))
+    ):
+        return str(suggested)
+    if (
+        account.get("kind") == "card"
+        and int(line.get("amount_paise") or 0) > 0
+        and detail.get("credit_kind") == "transfer"
+        and detail.get("credit_source_account_id")
+    ):
+        return str(detail["credit_source_account_id"])
+    return None
+
+
+async def find_counterparty_matches(
+    conn: Connection,
+    *,
+    source_account_id: str,
+    target_account_id: str,
+    day: date,
+    amount_paise: int,
+    target_account: dict[str, Any] | None = None,
+    only_card: bool = False,
+    exclude_movement_ids: set[str] | frozenset[str] = frozenset(),
+) -> list[dict[str, Any]]:
+    """Matching same-amount ±3-day movements on the counterparty account."""
+    counterparty_net = -int(amount_paise)
+    kinds = ["transfer", "expense"] if counterparty_net < 0 else ["transfer", "income"]
+    rows = await conn.fetch(
+        """
+        SELECT m.id, m.date, m.kind, m.description
+        FROM movements m
+        JOIN movement_legs ml ON ml.movement_id = m.id
+        WHERE m.date BETWEEN $1 AND $2
+          AND m.kind = ANY($3::text[])
+          AND (ml.from_account_id = $4 OR ml.to_account_id = $4)
+          AND (
+              m.kind <> 'transfer'
+              OR EXISTS (
+                  SELECT 1 FROM movement_legs t
+                  WHERE t.movement_id = m.id
+                    AND (t.from_account_id = $5 OR t.to_account_id = $5)
+              )
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM statement_lines sl
+              JOIN imports i ON i.id = sl.import_id
+              WHERE sl.movement_id = m.id
+                AND sl.match_state IN ('certain', 'merged')
+                AND i.account_id = $5
+          )
+          AND NOT (m.id = ANY($6::text[]))
+        GROUP BY m.id, m.date, m.kind, m.description
+        HAVING sum(
+            CASE WHEN ml.to_account_id = $4 THEN ml.amount_paise
+                 ELSE -ml.amount_paise END
+        )::bigint = $7
+        ORDER BY abs(m.date - $8), m.date, m.id
+        """,
+        day - timedelta(days=3),
+        day + timedelta(days=3),
+        kinds,
+        source_account_id,
+        target_account_id,
+        list(exclude_movement_ids),
+        counterparty_net,
+        day,
+    )
+    matches = [dict(row) for row in rows]
+    transfers = [row for row in matches if row["kind"] == "transfer"]
+    if transfers:
+        matches = transfers
+    if len(matches) > 1 and target_account is not None:
+        from arno.importers.extract import names_account
+
+        named = [
+            row
+            for row in matches
+            if names_account(str(row["description"] or ""), target_account, only_card=only_card)
+        ]
+        if named:
+            matches = named
+    return matches
+
+
+async def counterparty_period_closed(
+    conn: Connection, account_id: str, day: date
+) -> dict[str, Any] | None:
+    """The committed statement on `account_id` covering `day`, if one exists."""
+    row = await conn.fetchrow(
+        """
+        SELECT period_start, period_end FROM imports
+        WHERE account_id = $1
+          AND status = 'committed'
+          AND undone_at IS NULL
+          AND period_start <= $2
+          AND period_end >= $2
+        ORDER BY committed_at DESC
+        LIMIT 1
+        """,
+        account_id,
+        day,
+    )
+    return dict(row) if row is not None else None
+
+
 __all__ = [
     "DUPLICATE_REASON",
     "content_hash",
+    "counterparty_period_closed",
     "credit_decision_required",
+    "find_counterparty_matches",
     "insert_lines",
     "reconcile",
     "release_suppressed_duplicates",
     "resolve_line",
+    "transfer_counterparty_id",
 ]

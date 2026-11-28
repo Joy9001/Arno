@@ -373,3 +373,36 @@ describe("chat hand-offs from the import panel", () => {
     }
   });
 });
+
+it("requires confirmation for opening_adjustment_paise and counterparty_warnings", async () => {
+  const detail: ImportRecord = {
+    ...record("imp_confirm", "review"),
+    account: { id: "card_1", name: "Slice Card", kind: "card" },
+    check: "VERIFIED",
+    opening_evidenced: true,
+    opening_adjustment_paise: 202300,
+    opening_adjustment_reason: "Opening balance is ₹2,023.00 above the ledger.",
+    counterparty_warnings: ["No matching movement found on SBI Savings."],
+    reason: null,
+  };
+  let committedBody: unknown = null;
+  installFetch((url, init) => {
+    if (url === "/api/accounts") return respond({ accounts: [] });
+    if (url.startsWith("/api/import-history")) return respond({ items: [] });
+    if (url === "/api/imports/imp_confirm") return respond(detail);
+    if (url === "/api/imports/imp_confirm/commit") {
+      committedBody = JSON.parse(String(init?.body));
+      return respond({ ...detail, status: "committed" });
+    }
+    return undefined;
+  });
+
+  render(<ImportsPanel importId="imp_confirm" />);
+  expect(await screen.findByText("Opening balance is ₹2,023.00 above the ledger.")).toBeTruthy();
+  expect(screen.getByText("No matching movement found on SBI Savings.")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Commit import" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Book adjustment and commit" }));
+
+  await waitFor(() => expect(committedBody).toEqual({ adjustment_confirmed: true }));
+});

@@ -220,6 +220,22 @@ async def assess(
         ledger_opening=opening["paise"] if opening else None,
         manual_opening=int(manual) if manual is not None else None,
     )
+    if (
+        account["kind"] == "card"
+        and check["status"] != "VERIFIED"
+        and check.get("total_ok") is False
+        and manual is None
+        and opening is not None
+        and parsed.get("opening") in (None, 0)
+    ):
+        cycle_check = account_check(
+            {**parsed, "opening": 0},
+            period=(period["start"], period["end"]) if period else None,
+            ledger_opening=None,
+            manual_opening=None,
+        )
+        if cycle_check["status"] == "VERIFIED":
+            check = {**cycle_check, "opening_source": "cycle-only"}
     return Assessment(account, period, check, parsed)
 
 

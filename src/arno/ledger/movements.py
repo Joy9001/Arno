@@ -35,7 +35,13 @@ from arno.ledger.payees import ensure_person_account, get_payee
 
 CORRECTABLE_SCOPES = ("this", "future", "all")
 _LEDGER_CHANGE_KINDS = ("expense", "income", "transfer", "refund", "settlement", "split", "loan")
-_LEDGER_CHANGE_KEYS = ("amount_paise", "account_id", "my_share_paise", "shares")
+_LEDGER_CHANGE_KEYS = (
+    "amount_paise",
+    "account_id",
+    "transfer_account_id",
+    "my_share_paise",
+    "shares",
+)
 MOVEMENT_KINDS = (
     "expense",
     "income",
@@ -1194,6 +1200,7 @@ async def _corrected_transfer_specs(
     *,
     amount_paise: int | None,
     account_id: str | None,
+    transfer_account_id: str | None = None,
     labels: dict[str, Any],
     date: date,
     my_share_paise: int | None = None,
@@ -1213,6 +1220,30 @@ async def _corrected_transfer_specs(
             expected_date=labels.get("expected_date"),
             note=labels.get("note"),
         )
+
+    if transfer_account_id is not None:
+        other = await resolve_account(conn, transfer_account_id)
+        if other["kind"] in SYSTEM_KINDS:
+            raise InvalidLedgerError("A transfer needs a real account, not a system account")
+        if kind == "expense":
+            row = next(row for row in transfers if row["to_kind"] == "spending")
+            return [
+                make(
+                    account_id or row["from_account_id"],
+                    other["id"],
+                    amount_paise or int(row["amount_paise"]),
+                )
+            ]
+        if kind == "income":
+            row = next(row for row in transfers if row["from_kind"] == "income")
+            return [
+                make(
+                    other["id"],
+                    account_id or row["to_account_id"],
+                    amount_paise or int(row["amount_paise"]),
+                )
+            ]
+        raise InvalidLedgerError("Only an expense or income can be converted to a transfer")
 
     if kind == "expense":
         row = next(row for row in transfers if row["to_kind"] == "spending")
@@ -1390,8 +1421,13 @@ async def correct_movement(
         ),
         {"category_id": None, "payee_id": None, "expected_date": None, "note": None},
     )
+    transfer_account_id = changes.get("transfer_account_id")
     merged_labels = {
-        "category_id": changes.get("category_id", existing_labels["category_id"]),
+        "category_id": (
+            None
+            if transfer_account_id is not None and "category_id" not in changes
+            else changes.get("category_id", existing_labels["category_id"])
+        ),
         "payee_id": changes.get("payee_id", existing_labels["payee_id"]),
         "expected_date": changes.get("expected_date", existing_labels["expected_date"]),
         "note": changes.get("note", existing_labels["note"]),
@@ -1414,11 +1450,13 @@ async def correct_movement(
         for key in ("category_id", "payee_id", "expected_date", "note")
         if key in changes
     }
-    movement_updates = {
+    movement_updates: dict[str, Any] = {
         key: changes[key]
         for key in ("date", "one_off")
         if key in changes and changes[key] is not None
     }
+    if transfer_account_id is not None:
+        movement_updates["kind"] = "transfer"
 
     async with write_group(conn, actor=actor, message_id=message_id) as group:
         deleted_payload = None
@@ -1441,6 +1479,7 @@ async def correct_movement(
                 transfers,
                 amount_paise=changes.get("amount_paise"),
                 account_id=changes.get("account_id"),
+                transfer_account_id=transfer_account_id,
                 labels=merged_labels,
                 date=changes.get("date") or movement["date"],
                 my_share_paise=changes.get("my_share_paise"),
@@ -1476,6 +1515,7 @@ async def correct_movement(
             rows_changed += int(bool(movement_updates))
 
         if scope != "this":
+            assert category_id is not None and payee_id is not None
             correction = await _apply_payee_correction_in_group(
                 conn,
                 group,

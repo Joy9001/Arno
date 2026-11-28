@@ -37,7 +37,7 @@ const ACCOUNTS_DESCRIPTION =
 function cardPosition(paise: number): string {
   if (paise < 0) return `${formatPaise(-paise)} owed`;
   if (paise > 0) return `${formatPaise(paise)} credit`;
-  return formatPaise(0);
+  return `${formatPaise(0)} owed`;
 }
 
 function nextDueLabel(day: number | null): string {
@@ -86,6 +86,24 @@ function cardDisagreement(account: Account): string | null {
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+function bankDisagreement(account: Account): string | null {
+  const stated = account.statement_balance_paise;
+  if (
+    stated === null ||
+    account.statement_balance_as_of === null ||
+    account.balance_as_of === null
+  ) {
+    return null;
+  }
+  if (account.balance_as_of <= account.statement_balance_as_of && account.balance_paise !== stated) {
+    return `Ledger and statement differ by ${formatPaise(Math.abs(account.balance_paise - stated))}. Check for duplicate transfers.`;
+  }
+  if (account.kind === "bank" && account.balance_paise < 0 && stated >= 0) {
+    return `Ledger is negative (${formatPaise(account.balance_paise)}) while the latest statement was ${formatPaise(stated)}. Check for duplicate transfers.`;
+  }
+  return null;
 }
 
 type AccountDetail = Account & {
@@ -233,7 +251,11 @@ export function AccountRow({ account }: { account: Account }) {
     .join(" · ");
   const isCard = account.kind === "card";
   const isLoan = account.kind === "loan";
-  const disagreement = isCard ? cardDisagreement(account) : null;
+  const disagreement = isCard
+    ? cardDisagreement(account)
+    : ["bank", "cash", "wallet"].includes(account.kind)
+      ? bankDisagreement(account)
+      : null;
   const statement = statementNote(account, isCard);
 
   return (
@@ -261,7 +283,10 @@ export function AccountRow({ account }: { account: Account }) {
               {account.available_credit_paise == null
                 ? "Unknown"
                 : formatPaise(account.available_credit_paise)}{" "}
-              · next due {nextDueLabel(account.due_day)}
+              ·{" "}
+              {account.card_outstanding_paise === 0
+                ? "no bill due"
+                : `next due ${nextDueLabel(account.due_day)}`}
             </span>
             {disagreement && (
               <span className="moneyv-inline-warn">
@@ -289,6 +314,12 @@ export function AccountRow({ account }: { account: Account }) {
             </span>
             {account.kind !== "asset" && account.statement_balance_paise !== null && statement && (
               <span className="moneyv-meta">{statement}</span>
+            )}
+            {disagreement && (
+              <span className="moneyv-inline-warn">
+                <AlertTriangle size={13} strokeWidth={1.8} aria-hidden="true" />
+                {disagreement}
+              </span>
             )}
           </>
         )}
@@ -411,7 +442,14 @@ export function AccountsPanel() {
   const holdings = data.accounts.filter((account) => account.kind === "asset");
   const cash = data.cash_quality;
   const visibleAccountCount = cards.length + loans.length + banking.length + holdings.length;
-  const mismatch = cards.find((account) => cardDisagreement(account));
+  const mismatch =
+    cards.find((account) => cardDisagreement(account)) ??
+    banking.find((account) => bankDisagreement(account));
+  const mismatchMessage = mismatch
+    ? mismatch.kind === "card"
+      ? cardDisagreement(mismatch)
+      : bankDisagreement(mismatch)
+    : null;
 
   return (
     <section className="panel">
@@ -423,11 +461,11 @@ export function AccountsPanel() {
           onRetry={reload}
         />
       )}
-      {mismatch && (
+      {mismatch && mismatchMessage && (
         <div className="agent-note">
           <Orb size={30} />
           <p>
-            <strong>{mismatch.name}</strong>: {cardDisagreement(mismatch)}
+            <strong>{mismatch.name}</strong>: {mismatchMessage}
           </p>
           <MoneyAsk prompt={`Help me reconcile the ledger and statement balances for ${mismatch.name}.`} label="Look into it" />
         </div>

@@ -15,6 +15,7 @@ from arno.db.conn import Connection
 from arno.importers.balance_plan import (
     closing_adjustment_reason,
     closing_source_reason,
+    opening_adjustment_reason,
     plan_balances,
     stated_balance_reason,
 )
@@ -358,6 +359,9 @@ async def import_payload(conn: Connection, import_id: str) -> dict[str, Any]:
         categorize = await categorize_state(conn, import_id)
     closing_adjustment = 0
     closing_adjustment_note = None
+    opening_adjustment = 0
+    opening_adjustment_note = None
+    counterparty_warnings: list[str] = []
     stated_balance = None
     closing_source_note = None
     if (
@@ -369,6 +373,12 @@ async def import_payload(conn: Connection, import_id: str) -> dict[str, Any]:
         closing_adjustment = plan.closing_adjustment_paise
         if closing_adjustment and plan.period_end is not None:
             closing_adjustment_note = closing_adjustment_reason(closing_adjustment, plan.period_end)
+        opening_adjustment = plan.opening_adjustment_paise
+        if opening_adjustment and plan.period_start is not None:
+            opening_adjustment_note = opening_adjustment_reason(
+                opening_adjustment, plan.period_start
+            )
+        counterparty_warnings = plan.counterparty_warnings
         # A stated balance the statement's own rows disagree with is a confirmation, not a
         # silent replacement: the payload says both figures before anything is committed.
         stated_balance = plan.stated_balance
@@ -394,6 +404,9 @@ async def import_payload(conn: Connection, import_id: str) -> dict[str, Any]:
         "check_detail": row["check_result"],
         "closing_adjustment_paise": closing_adjustment,
         "closing_adjustment_reason": closing_adjustment_note,
+        "opening_adjustment_paise": opening_adjustment,
+        "opening_adjustment_reason": opening_adjustment_note,
+        "counterparty_warnings": counterparty_warnings,
         "stated_balance_paise": stated_balance[0] if stated_balance else None,
         "stated_balance_as_of": (
             stated_day.isoformat() if stated_balance and stated_day is not None else None

@@ -876,3 +876,298 @@ async def test_reconcile_issues_the_same_queries_for_any_number_of_lines(ledger,
     large = await queries_for(50)
     assert small == large
     assert large <= 12
+
+
+async def test_card_repayment_reclassifies_matching_bank_expense_and_undo_restores(ledger):
+    from arno.importers.checks import check_statement
+    from arno.ledger.common import ledger_balance
+    from tests.fixtures.import_review import review_statement
+    from tests.invariants import check_ledger
+
+    bank = await _account(ledger)
+    card_created = await create_account(
+        ledger,
+        kind="card",
+        name="Slice Card",
+        institution="Slice",
+        last4="3753",
+        credit_limit_paise=1_500_000,
+        statement_day=25,
+        due_day=9,
+    )
+    card = await ledger.fetchrow("SELECT * FROM accounts WHERE id = $1", card_created["id"])
+    food = await ledger.fetchrow("SELECT id FROM categories WHERE name = 'Food & Dining'")
+    bank_expense = await movements_mod.record_expense(
+        ledger,
+        account_id=bank["id"],
+        amount_paise=496_991,
+        description="WDL TFR UPI/DR/123/slice sm/NESF/ccrepaymen",
+        category_id=food["id"],
+        date=date(2026, 9, 9),
+    )
+
+    card_import = await review_statement(
+        ledger,
+        card,
+        [
+            helpers.row("Zomato", debit=496_991, day="2026-09-01"),
+            helpers.row("Repayment", credit=496_991, day="2026-09-10"),
+        ],
+        start=date(2026, 8, 25),
+        end=date(2026, 9, 24),
+        opening=0,
+        closing=0,
+        check=check_statement(
+            [
+                {"date": "2026-09-01", "debit": 496_991, "credit": 0},
+                {"date": "2026-09-10", "debit": 0, "credit": 496_991},
+            ],
+            0,
+            0,
+            period=("2026-08-25", "2026-09-24"),
+            manual_opening=0,
+        ),
+        review={"manual_opening_paise": 0},
+    )
+    credit_line = await ledger.fetchrow(
+        "SELECT id FROM statement_lines WHERE import_id = $1 AND amount_paise > 0", card_import
+    )
+    await resolve_line(
+        ledger,
+        import_id=card_import,
+        line_id=credit_line["id"],
+        resolution="classify_credit",
+        credit_kind="transfer",
+        source_account_id=bank["id"],
+    )
+
+    await commit_import(ledger, card_import)
+
+    # Bank was NOT double-debited; the existing expense was reclassified in place to transfer.
+    assert await ledger_balance(ledger, bank["id"]) == 24_567_890 - 496_991
+    assert await ledger_balance(ledger, card["id"]) == 0
+    updated = await ledger.fetchrow("SELECT kind FROM movements WHERE id = $1", bank_expense["id"])
+    assert updated["kind"] == "transfer"
+    spending = await ledger.fetchval(
+        "SELECT coalesce(sum(amount_paise), 0)::bigint FROM v_spending"
+    )
+    assert int(spending) == 496_991
+    assert await check_ledger(ledger) == []
+
+    # Undoing the card import restores the original bank expense cleanly.
+    await undo_import(ledger, card_import)
+    restored = await ledger.fetchrow("SELECT kind FROM movements WHERE id = $1", bank_expense["id"])
+    assert restored["kind"] == "expense"
+    assert await ledger_balance(ledger, bank["id"]) == 24_567_890 - 496_991
+    assert await check_ledger(ledger) == []
+
+
+async def test_card_repayment_narrows_or_conflicts_on_multiple_bank_expenses(ledger):
+    import pytest
+
+    from arno.importers.checks import check_statement
+    from arno.ledger.errors import ConflictLedgerError
+    from tests.fixtures.import_review import review_statement
+
+    bank = await _account(ledger)
+    card_created = await create_account(
+        ledger,
+        kind="card",
+        name="Slice Card",
+        institution="Slice",
+        last4="3753",
+        credit_limit_paise=1_500_000,
+        statement_day=25,
+        due_day=9,
+    )
+    card = await ledger.fetchrow("SELECT * FROM accounts WHERE id = $1", card_created["id"])
+    await movements_mod.record_expense(
+        ledger,
+        account_id=bank["id"],
+        amount_paise=20_000,
+        description="UPI/DR/1/Friend",
+        date=date(2026, 9, 9),
+    )
+    named_expense = await movements_mod.record_expense(
+        ledger,
+        account_id=bank["id"],
+        amount_paise=20_000,
+        description="UPI/DR/2/SLICE CARD/ccrepaymen",
+        date=date(2026, 9, 9),
+    )
+    card_import = await review_statement(
+        ledger,
+        card,
+        [
+            helpers.row("Zomato", debit=20_000, day="2026-09-01"),
+            helpers.row("Repayment", credit=20_000, day="2026-09-10"),
+        ],
+        start=date(2026, 8, 25),
+        end=date(2026, 9, 24),
+        opening=0,
+        closing=0,
+        check=check_statement(
+            [
+                {"date": "2026-09-01", "debit": 20_000, "credit": 0},
+                {"date": "2026-09-10", "debit": 0, "credit": 20_000},
+            ],
+            0,
+            0,
+            period=("2026-08-25", "2026-09-24"),
+            manual_opening=0,
+        ),
+        review={"manual_opening_paise": 0},
+    )
+    credit_line = await ledger.fetchrow(
+        "SELECT id FROM statement_lines WHERE import_id = $1 AND amount_paise > 0", card_import
+    )
+    await resolve_line(
+        ledger,
+        import_id=card_import,
+        line_id=credit_line["id"],
+        resolution="classify_credit",
+        credit_kind="transfer",
+        source_account_id=bank["id"],
+    )
+    await commit_import(ledger, card_import)
+    assert (
+        await ledger.fetchval("SELECT kind FROM movements WHERE id = $1", named_expense["id"])
+        == "transfer"
+    )
+
+    # When two generic same-amount expenses exist with no naming clue, commit refuses.
+    await movements_mod.record_expense(
+        ledger,
+        account_id=bank["id"],
+        amount_paise=30_000,
+        description="UPI/DR/3/Shop",
+        date=date(2026, 10, 9),
+    )
+    await movements_mod.record_expense(
+        ledger,
+        account_id=bank["id"],
+        amount_paise=30_000,
+        description="UPI/DR/4/Shop",
+        date=date(2026, 10, 9),
+    )
+    second_import = await review_statement(
+        ledger,
+        card,
+        [
+            helpers.row("Zomato", debit=30_000, day="2026-10-01"),
+            helpers.row("Repayment", credit=30_000, day="2026-10-10"),
+        ],
+        start=date(2026, 9, 25),
+        end=date(2026, 10, 24),
+        opening=0,
+        closing=0,
+        check=check_statement(
+            [
+                {"date": "2026-10-01", "debit": 30_000, "credit": 0},
+                {"date": "2026-10-10", "debit": 0, "credit": 30_000},
+            ],
+            0,
+            0,
+            period=("2026-09-25", "2026-10-24"),
+            manual_opening=0,
+        ),
+        review={"manual_opening_paise": 0},
+    )
+    line2 = await ledger.fetchrow(
+        "SELECT id FROM statement_lines WHERE import_id = $1 AND amount_paise > 0", second_import
+    )
+    await resolve_line(
+        ledger,
+        import_id=second_import,
+        line_id=line2["id"],
+        resolution="classify_credit",
+        credit_kind="transfer",
+        source_account_id=bank["id"],
+    )
+    with pytest.raises(ConflictLedgerError, match="More than one movement"):
+        await commit_import(ledger, second_import)
+
+
+async def test_card_repayment_unmatched_inside_closed_bank_period_requires_confirmation(ledger):
+    import pytest
+
+    from arno.importers.checks import check_statement
+    from arno.importers.pipeline import import_payload
+    from arno.ledger.errors import ConflictLedgerError
+    from tests.fixtures.import_review import review_statement
+
+    bank = await _account(ledger)
+    bank_import = await review_statement(
+        ledger,
+        bank,
+        [helpers.row("SALARY", credit=100_000, day="2026-09-01")],
+        start=date(2026, 9, 1),
+        end=date(2026, 9, 30),
+        opening=24_567_890,
+        closing=24_667_890,
+        check=check_statement(
+            [{"date": "2026-09-01", "debit": 0, "credit": 100_000}],
+            24_567_890,
+            24_667_890,
+            period=("2026-09-01", "2026-09-30"),
+            manual_opening=24_567_890,
+        ),
+    )
+    await commit_import(ledger, bank_import)
+
+    card_created = await create_account(
+        ledger,
+        kind="card",
+        name="Slice Card",
+        institution="Slice",
+        last4="3753",
+        credit_limit_paise=1_500_000,
+        statement_day=25,
+        due_day=9,
+    )
+    card = await ledger.fetchrow("SELECT * FROM accounts WHERE id = $1", card_created["id"])
+    card_import = await review_statement(
+        ledger,
+        card,
+        [
+            helpers.row("Zomato", debit=50_000, day="2026-09-05"),
+            helpers.row("Repayment", credit=50_000, day="2026-09-10"),
+        ],
+        start=date(2026, 8, 25),
+        end=date(2026, 9, 24),
+        opening=0,
+        closing=0,
+        check=check_statement(
+            [
+                {"date": "2026-09-05", "debit": 50_000, "credit": 0},
+                {"date": "2026-09-10", "debit": 0, "credit": 50_000},
+            ],
+            0,
+            0,
+            period=("2026-08-25", "2026-09-24"),
+            manual_opening=0,
+        ),
+        review={"manual_opening_paise": 0},
+    )
+    credit_line = await ledger.fetchrow(
+        "SELECT id FROM statement_lines WHERE import_id = $1 AND amount_paise > 0", card_import
+    )
+    await resolve_line(
+        ledger,
+        import_id=card_import,
+        line_id=credit_line["id"],
+        resolution="classify_credit",
+        credit_kind="transfer",
+        source_account_id=bank["id"],
+    )
+
+    payload = await import_payload(ledger, card_import)
+    assert len(payload["counterparty_warnings"]) == 1
+    assert "SBI savings" in payload["counterparty_warnings"][0]
+
+    with pytest.raises(ConflictLedgerError, match="Confirm the adjustment first"):
+        await commit_import(ledger, card_import)
+
+    await commit_import(ledger, card_import, adjustment_confirmed=True)
+    status = await ledger.fetchval("SELECT status FROM imports WHERE id = $1", card_import)
+    assert status == "committed"
