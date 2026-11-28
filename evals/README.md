@@ -8,7 +8,9 @@ value computed by the tested engine. There is no model judge.
 
 The suite has no CLI command. Real runs call a model and spend money, so run one only on purpose,
 through `evals.runner.run_eval(model_names=[...])`, which is the only code that turns
-`models.ALLOW_MODEL_REQUESTS` on. `evals.runner.dry_run()` lists cases for free.
+`models.ALLOW_MODEL_REQUESTS` on. `evals.runner.dry_run()` lists cases for free. With
+`CHAT_BASE_URL` set, each name is a model ID on that endpoint; without it, each name is a
+PydanticAI model string such as `google:gemini-3.8-flash`.
 
 ## What is in the suite
 

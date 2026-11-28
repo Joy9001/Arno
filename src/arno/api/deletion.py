@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 
+from arno.agent.models import native_host
 from arno.api.deps import Database, current_session
 from arno.ledger import deletion
 
@@ -26,7 +27,7 @@ async def get_deletion_preview(
     id: str | None = Query(default=None),
 ) -> dict[str, Any]:
     """Rows a deletion removes, rows it keeps, and where the data still lives afterwards."""
-    return await deletion.preview(conn, scope, id)
+    return await deletion.preview(conn, scope, id, native_host=native_host)
 
 
 @router.post("/deletion/everything")

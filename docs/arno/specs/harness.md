@@ -21,6 +21,9 @@ outlive its HTTP connection ([`architecture.md`](../architecture.md)).
 Four model roles read `<ROLE>_BASE_URL`, `_API_KEY`, `_MODEL`, and `_CONTEXT_WINDOW` from the
 environment: `CHAT`, `CHAT_FALLBACK`, `VISION`, and `STT` (`src/arno/agent/models.py`). The chat
 window variable is `LLM_CONTEXT_WINDOW`. `CHAT_FALLBACK` is its own role and inherits nothing.
+Without a base URL, a chat role's `_MODEL` is a PydanticAI model string such as
+`google:gemini-3.8-flash`, built by `infer_model`; the provider's own key variable replaces
+`_API_KEY`.
 
 ## Capabilities
 

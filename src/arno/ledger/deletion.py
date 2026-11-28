@@ -16,6 +16,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -126,17 +127,29 @@ def _is_local(host: str) -> bool:
         return False
 
 
-def _providers() -> list[dict[str, str]]:
-    """Each configured model role by host only: a base URL can carry a key in its userinfo."""
+def _no_native_host(model: str) -> str | None:
+    return None
+
+
+def _providers(native_host: Callable[[str], str | None]) -> list[dict[str, str]]:
+    """Each configured model role by host only: a base URL can carry a key in its userinfo.
+
+    A role without a base URL names a PydanticAI model string (`google:gemini-…`), whose host
+    only the agent layer can resolve, so the caller passes `native_host`.
+    """
     found: list[dict[str, str]] = []
     for prefix, role, sent in _PROVIDER_ROLES:
         base_url = os.environ.get(f"{prefix}_BASE_URL", "").strip()
         model = os.environ.get(f"{prefix}_MODEL", "").strip()
-        # Both are needed for a usable role, the same test the settings screen uses.
-        host = _hostname(base_url) if base_url and model else None
+        # A model is needed for a usable role, the same test the settings screen uses.
+        host = (_hostname(base_url) if base_url else native_host(model)) if model else None
         if host is None:
             continue
-        declared = os.environ.get(f"{prefix}_PROVIDER", "").strip().lower()
+        declared = (
+            (os.environ.get(f"{prefix}_PROVIDER", "") if base_url else model.partition(":")[0])
+            .strip()
+            .lower()
+        )
         provider = declared if _PROVIDER_NAME.fullmatch(declared) else "openai-compatible"
         if _is_local(host):
             note = "stays on this machine; nothing this role saw leaves the host"
@@ -149,12 +162,14 @@ def _providers() -> list[dict[str, str]]:
     return found
 
 
-def retention_facts() -> dict[str, Any]:
+def retention_facts(
+    native_host: Callable[[str], str | None] = _no_native_host,
+) -> dict[str, Any]:
     """The three answers that need no database: what an erase keeps, backups, and providers."""
     return {
         "retains": [dict(item) for item in _EVERYTHING_RETAINS],
         "backups": {"policy": BACKUP_POLICY, "note": BACKUP_NOTE},
-        "providers": _providers(),
+        "providers": _providers(native_host),
     }
 
 
@@ -247,7 +262,13 @@ async def _statement_scope(conn: Connection, target_id: str | None) -> tuple[lis
     return removes, retains
 
 
-async def preview(conn: Connection, scope: str, target_id: str | None = None) -> dict[str, Any]:
+async def preview(
+    conn: Connection,
+    scope: str,
+    target_id: str | None = None,
+    *,
+    native_host: Callable[[str], str | None] = _no_native_host,
+) -> dict[str, Any]:
     """Rows a deletion touches, rows it keeps, the backup window, and provider retention."""
     if scope not in SCOPES:
         raise InvalidLedgerError("A deletion scope is memory, statement, or everything")
@@ -265,7 +286,7 @@ async def preview(conn: Connection, scope: str, target_id: str | None = None) ->
         "removes": removes,
         "retains": retains,
         "backups": {"policy": BACKUP_POLICY, "note": BACKUP_NOTE},
-        "providers": _providers(),
+        "providers": _providers(native_host),
     }
 
 

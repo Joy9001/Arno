@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pydantic_ai.models.anthropic import AnthropicModel
+from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 from pydantic_ai.models.openrouter import OpenRouterModel
 
@@ -11,8 +12,12 @@ from arno.agent.models import (
     backup_model,
     build_model,
     chat_config,
+    native_host,
+    primary_model,
     role_config,
 )
+from arno.api.ledger import get_runtime_info
+from arno.ledger.deletion import retention_facts
 
 CLOSED = "http://127.0.0.1:9/v1"
 
@@ -77,12 +82,47 @@ def test_openrouter_profile_selects_the_native_router_adapter():
 
 def test_ollama_profile_keeps_the_local_wire():
     model = build_model(
-        RoleConfig("http://127.0.0.1:11434/v1", "not-needed", "llama3", 1000, provider="ollama")
+        RoleConfig("http://127.0.0.1:11434/v1", "not-needed", "qwen3:4b", 1000, provider="ollama")
     )
 
     assert isinstance(model, OpenAIChatModel)
     assert model.provider is not None
     assert model.provider.name == "ollama"
+
+
+def test_a_model_string_without_a_base_url_is_pydantic_ais_own(monkeypatch):
+    for name in ("CHAT_BASE_URL", "CHAT_FALLBACK_BASE_URL", "GOOGLE_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    gemini = "google:gemini-3.8-flash"
+    assert native_host(gemini) is None  # the provider cannot be built without its key
+    monkeypatch.setenv("GOOGLE_API_KEY", "")  # a blank line in .env
+    assert native_host(gemini) is None
+    assert native_host("groq:llama-4") is None  # its SDK is not in the image
+
+    monkeypatch.setenv("GOOGLE_API_KEY", "test-key")
+    monkeypatch.setenv("CHAT_MODEL", gemini)
+    monkeypatch.setenv("CHAT_FALLBACK_MODEL", gemini)
+    assert isinstance(primary_model(), GoogleModel)
+    assert isinstance(backup_model(), GoogleModel)
+    assert native_host(gemini) == "generativelanguage.googleapis.com"
+    assert native_host("qwen3:4b") is None
+    assert native_host("deepseek-v4.1-flash") is None
+
+    chat = next(role for role in get_runtime_info()["roles"] if role["role"] == "CHAT")
+    assert chat == {
+        "role": "CHAT",
+        "configured": True,
+        "host": "generativelanguage.googleapis.com",
+        "model": gemini,
+    }
+    shown = next(
+        item for item in retention_facts(native_host)["providers"] if item["role"] == "chat"
+    )
+    assert (shown["provider"], shown["host"]) == ("google", "generativelanguage.googleapis.com")
+
+    # A bare model ID with no base URL still fails closed on the loopback port.
+    monkeypatch.setenv("CHAT_MODEL", "chat-unconfigured")
+    assert isinstance(primary_model(), OpenAIChatModel)
 
 
 def test_backup_is_a_plain_model_and_absent_when_unset(monkeypatch):

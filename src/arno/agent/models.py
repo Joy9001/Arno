@@ -1,6 +1,8 @@
 """Model roles, built from environment variables alone.
 
-Local (Ollama) and cloud endpoints take the same path: both are OpenAI-compatible unless
+Without `<ROLE>_BASE_URL`, `<ROLE>_MODEL` is a PydanticAI model string such as
+`google:gemini-3.8-flash`, and PydanticAI picks the adapter, endpoint, and key variable. With a
+base URL, the role is an OpenAI-compatible endpoint (OpenCode, Ollama, free tiers) unless
 `<ROLE>_PROVIDER` names a native API. The SDK clients retry transient errors themselves.
 """
 
@@ -105,7 +107,11 @@ def _opencode_http_client(base_url: str, client_cls: type[Any]) -> Any:
 
 
 def build_model(config: RoleConfig) -> Model:
-    """One code path for local and cloud. The SDK clients own retries."""
+    """A PydanticAI model string, or an endpoint at a base URL. The SDK clients own retries."""
+    if config.base_url == CLOSED_URL and ":" in config.model:
+        from pydantic_ai.models import infer_model
+
+        return infer_model(config.model)
     from openai import AsyncOpenAI
     from openai import DefaultAsyncHttpxClient as OpenAIHttpxClient
     from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
@@ -122,36 +128,31 @@ def build_model(config: RoleConfig) -> Model:
         client = (
             AsyncAnthropic(
                 api_key=config.api_key,
-                base_url=None if config.base_url == CLOSED_URL else config.base_url,
+                base_url=config.base_url,
                 http_client=http_client,
                 max_retries=SDK_RETRIES,
             )
             if http_client is not None
             else AsyncAnthropic(
                 api_key=config.api_key,
-                base_url=None if config.base_url == CLOSED_URL else config.base_url,
+                base_url=config.base_url,
                 max_retries=SDK_RETRIES,
             )
         )
         return cast(
             Model, AnthropicModel(config.model, provider=AnthropicProvider(anthropic_client=client))
         )
-    openai_base_url = (
-        "https://openrouter.ai/api/v1"
-        if name == "openrouter" and config.base_url == CLOSED_URL
-        else config.base_url
-    )
     http_client = _opencode_http_client(config.base_url, OpenAIHttpxClient)
     openai_client = (
         AsyncOpenAI(
-            base_url=openai_base_url,
+            base_url=config.base_url,
             api_key=config.api_key,
             http_client=http_client,
             max_retries=SDK_RETRIES,
         )
         if http_client is not None
         else AsyncOpenAI(
-            base_url=openai_base_url,
+            base_url=config.base_url,
             api_key=config.api_key,
             max_retries=SDK_RETRIES,
         )
@@ -182,7 +183,8 @@ def model_for(model_id: str) -> Model:
     """Build a model on the configured CHAT endpoint with this exact ID.
 
     Eval scorecards use one endpoint for cloud and local models; the ID is the only thing
-    that changes. The caller still owns pinning a dated version.
+    that changes. Without CHAT_BASE_URL, the ID is a PydanticAI model string
+    (`provider:model`). The caller still owns pinning a dated version.
     """
     return build_model(replace(chat_config(), model=model_id))
 
@@ -193,6 +195,25 @@ def backup_model() -> Model | None:
     return build_model(chat_config(fallback=True))
 
 
+def native_host(model: str) -> str | None:
+    """The host a PydanticAI model string calls, or None when it cannot be built.
+
+    That covers a bare model ID, an unknown provider, a provider whose key is unset, and one
+    whose SDK is not installed.
+    """
+    from urllib.parse import urlsplit
+
+    from pydantic_ai.exceptions import UserError
+    from pydantic_ai.models import infer_model
+
+    if ":" not in model:
+        return None
+    try:
+        return urlsplit(infer_model(model).base_url or "").hostname
+    except UserError, ImportError, ValueError:  # google-genai raises ValueError on a blank key
+        return None
+
+
 __all__ = [
     "DEFAULT_CONTEXT_WINDOW",
     "RoleConfig",
@@ -200,6 +221,7 @@ __all__ = [
     "build_model",
     "chat_config",
     "model_for",
+    "native_host",
     "opencode_session",
     "primary_model",
     "role_config",

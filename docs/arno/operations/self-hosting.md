@@ -161,7 +161,7 @@ The following table lists every model role and its environment variables.
 
 | Role | Variables | Used for |
 |---|---|---|
-| Chat | `CHAT_PROVIDER`, `CHAT_BASE_URL`, `CHAT_API_KEY`, `CHAT_MODEL`, `LLM_CONTEXT_WINDOW` | Main agent loop (including images, statements, and categorization), scheduled questions, and briefing prose |
+| Chat | `CHAT_MODEL` and the provider's key variable, or `CHAT_PROVIDER`, `CHAT_BASE_URL`, `CHAT_API_KEY`, `CHAT_MODEL`; plus `LLM_CONTEXT_WINDOW` | Main agent loop (including images, statements, and categorization), scheduled questions, and briefing prose |
 | Speech-to-text | `STT_PROVIDER`, `STT_BASE_URL`, `STT_API_KEY`, `STT_MODEL`, `STT_LANGUAGE`, `STT_PAYEE_CONTEXT`, `STT_TIMEOUT_SECONDS` | Voice-note transcription |
 | Chat fallback | `CHAT_FALLBACK_PROVIDER`, `CHAT_FALLBACK_BASE_URL`, `CHAT_FALLBACK_API_KEY`, `CHAT_FALLBACK_MODEL`, `CHAT_FALLBACK_CONTEXT_WINDOW` | Optional backup endpoint when the primary chat endpoint fails |
 
@@ -172,26 +172,42 @@ price catalog does not know, including OpenCode-routed models, count as $0 towar
 
 ### Cloud chat providers
 
-Arno supports OpenAI-compatible Chat Completions (`openai`), OpenAI Responses
-(`openai-responses`), OpenRouter (`openrouter`), and native Anthropic Messages (`anthropic`).
-
-For an OpenAI-compatible endpoint (or OpenAI Responses with `CHAT_PROVIDER=openai-responses`):
+A provider that PydanticAI knows needs no base URL. Leave `CHAT_BASE_URL` unset and set
+`CHAT_MODEL` to a PydanticAI model string, `provider:model`. PydanticAI then picks the native
+adapter and endpoint and reads the provider's own key variable; `CHAT_API_KEY` and
+`CHAT_PROVIDER` are ignored on this path.
 
 ```dotenv
-CHAT_PROVIDER=openai
-CHAT_BASE_URL=https://api.<provider>.com/v1
-CHAT_API_KEY=<key>
-CHAT_MODEL=<exact, dated model id>
-LLM_CONTEXT_WINDOW=<server context window>
+CHAT_MODEL=google:gemini-3.8-flash
+GOOGLE_API_KEY=<Gemini API key>
+LLM_CONTEXT_WINDOW=1000000
 ```
 
-For OpenRouter (`CHAT_PROVIDER=openrouter`), leave `CHAT_BASE_URL` unset to use the native
-adapter. For OpenCode Go, point `CHAT_BASE_URL` at its endpoint with the OpenAI-compatible adapter.
+| Provider | `CHAT_MODEL` prefix | Key variable |
+|---|---|---|
+| Google Gemini | `google:` | `GOOGLE_API_KEY` |
+| Anthropic | `anthropic:` | `ANTHROPIC_API_KEY` |
+| OpenAI | `openai:` (Responses) or `openai-chat:` | `OPENAI_API_KEY` |
+| OpenRouter | `openrouter:` | `OPENROUTER_API_KEY` |
+| DeepSeek | `deepseek:` | `DEEPSEEK_API_KEY` |
 
-For Anthropic, leave `CHAT_BASE_URL` unset to use the default Messages API endpoint, and set
-`CHAT_PROVIDER=anthropic`, `CHAT_API_KEY=<Console API key>`, `CHAT_MODEL=<exact Claude model id>`,
-and `LLM_CONTEXT_WINDOW=200000`. Both standard Console keys and plan-funded Console credits use
-this route.
+PydanticAI names more providers, but the image carries only the OpenAI, Anthropic, and Google
+SDKs. A provider that needs its own SDK, such as Groq, Mistral, Cohere, or xAI, fails with an
+install hint; reach it through its OpenAI-compatible base URL instead. The fallback role works the same way through
+`CHAT_FALLBACK_MODEL`. A missing key stops the API at startup with the variable it needs. Use
+Gemini 3 or later: older Gemini models refuse Google Search alongside Arno's tools.
+
+An endpoint PydanticAI has no name for, such as OpenCode Go or a free OpenAI-compatible tier,
+keeps the base-URL setup. `CHAT_PROVIDER` picks the wire format: Chat Completions (`openai`, the
+default), `openai-responses`, `openrouter`, `anthropic` for an Anthropic Messages endpoint, or
+`ollama`.
+
+```dotenv
+CHAT_BASE_URL=https://opencode.ai/inference/go/openai/v1
+CHAT_API_KEY=<OpenCode Go key>
+CHAT_MODEL=<exact model id>
+LLM_CONTEXT_WINDOW=<server context window>
+```
 
 Do not use free-tier endpoints for real statements: free tiers often train on or retain prompts.
 

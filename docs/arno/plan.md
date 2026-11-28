@@ -203,7 +203,10 @@ The following table records the stack for each layer:
 ### Provider switch and inference accounting
 
 Every model role (`CHAT`, `VISION`, `STT`, and optional `CHAT_FALLBACK`) uses environment
-variables for endpoint, model ID, and provider. Categorizing runs through the `CHAT` role. Exact
+variables for endpoint, model ID, and provider. A chat role without a base URL names a PydanticAI
+model string (`google:gemini-3.8-flash`), and PydanticAI picks the adapter, endpoint, and key
+variable; an endpoint PydanticAI has no name for, such as OpenCode Go or Ollama, keeps a base
+URL. Categorizing runs through the `CHAT` role. Exact
 dated model IDs are pinned rather than floating aliases, and model changes re-run the eval suite.
 
 Local models (such as Ollama) use the same code path, and the eval suite measures them. Cost

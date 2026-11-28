@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from arno.agent.models import native_host
 from arno.api.deps import Database, current_session
 from arno.engine.money import MAX_PAISE
 from arno.engine.projection import Projection
@@ -730,13 +731,15 @@ def get_runtime_info() -> dict[str, Any]:
     for prefix in RUNTIME_ROLES:
         base_url = os.environ.get(f"{prefix}_BASE_URL", "").strip()
         model = os.environ.get(f"{prefix}_MODEL", "").strip()
-        # Both are needed for a usable role; a bare base URL is not "configured" to the reader.
-        configured = bool(base_url and model)
+        # A bare base URL is not "configured" to the reader. Without one, the model is a
+        # PydanticAI model string, usable only once it builds (a known provider with its key).
+        host = _url_parts(base_url)[0] if base_url else native_host(model)
+        configured = bool(model and (base_url or host))
         roles.append(
             {
                 "role": prefix,
                 "configured": configured,
-                "host": _url_parts(base_url)[0] if configured else None,
+                "host": host if configured else None,
                 # Anything that does not look like a model ID is omitted, not echoed.
                 "model": model if configured and _SAFE_MODEL.fullmatch(model) else None,
             }
