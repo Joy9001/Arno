@@ -545,6 +545,7 @@ function OpeningBalance({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const openingHelpId = useId();
 
   async function save() {
     const parsed = openingToPaise(value);
@@ -573,13 +574,13 @@ function OpeningBalance({
         <h3>{card ? "Opening amount owed" : "Opening balance"}</h3>
         <span className="fine">one answer</span>
       </div>
-      <p className="muted">
+      <p className="muted" id={openingHelpId}>
+        {detail.check === "VERIFIED" &&
+          "The extracted figures balance. The opening amount still needs confirmation. "}
         {card
-          ? "This statement prints no opening and the ledger has none. Enter the amount the card " +
-            "owed at the start of the period as a positive number, or with a minus sign if the " +
-            "card was in credit."
-          : "This statement prints no opening and the ledger has none. Enter the account's " +
-            "balance at the start of the period."}
+          ? "Enter the amount the card owed at the start of the period as a positive number, " +
+            "or with a minus sign if the card was in credit."
+          : "Enter the account's balance at the start of the period."}
       </p>
       <p className={openingNotice ? "notice" : "sr-only"} role="status">
         {openingNotice}
@@ -593,6 +594,7 @@ function OpeningBalance({
         <label>
           {card ? "Amount owed (₹)" : "Opening balance (₹)"}
           <input
+            aria-describedby={openingHelpId}
             inputMode="decimal"
             autoComplete="off"
             value={value}

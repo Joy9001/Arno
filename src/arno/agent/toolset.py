@@ -80,6 +80,8 @@ async def run_query(ctx: RunContext[AgentDeps], sql: str) -> ToolReturn:
     Import:
     - imports: statement upload batches, coverage periods, stated balances, and status
     - statement_lines: parsed statement rows with dedupe hash and match state
+    - To report whether a staged opening is confirmed, find its import ID here and call
+      import_statement(import_id). The imports table can hold unconfirmed extraction values.
 
     Other:
     - payees: people, merchants, and organizations (person payees own a person account)
@@ -413,9 +415,14 @@ async def import_statement(
       `import_statement(import_id, statement=...)`. If OCR cannot read or verify the scan, call
       `import_statement(import_id, use_vision=True)` to inspect it as page images.
 
-    Pass `account_id` when creating or disambiguating the target account. If checks or the script
-    fail, the exact error is returned so you can fix it or ask the user. Cards are only shown when
-    the user has a card action (password unlock, missing opening balance, or review/commit)."""
+    Use `null` for a missing printed opening. Pass `account_id` when creating or disambiguating
+    the target account. If checks or the script fail, the exact error is returned so you can fix
+    it or ask the user. Cards appear for a password unlock, missing opening, or review/commit.
+
+    Inspect an existing review by ID for its current opening status. `opening_required` means the
+    user still needs to confirm or correct the opening on the card, even if the arithmetic passed.
+    Use `opening_paise` only when `opening_evidenced` is true. Say the import is applied to the
+    ledger only when its status is `committed`."""
     del ctx
     sandbox_url = get_settings().sandbox_url
     try:

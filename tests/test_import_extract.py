@@ -297,6 +297,37 @@ async def test_submit_vision_missing_opening_parks_and_non_statement_ends(ledger
     assert "card" not in non_stmt
 
 
+async def test_agent_can_recheck_an_unconfirmed_opening_without_reextracting(ledger):
+    card = await helpers.card(ledger)
+    import_id = await helpers.upload(ledger, PNG, account_id=card["id"])
+    stmt = ExtractedStatement(
+        opening=0,
+        closing=-4_200,
+        period_start="2026-04-01",
+        period_end="2026-04-30",
+        rows=[ExtractedRow(date="2026-04-03", description="Purchase", debit=4_200)],
+    )
+    sandbox_url = "http://sandbox:8001"
+    for result in (
+        await submit_import(ledger, import_id, statement=stmt, sandbox_url=sandbox_url),
+        await inspect_import(ledger, import_id, sandbox_url=sandbox_url),
+        await submit_import(ledger, import_id, statement=stmt, sandbox_url=sandbox_url),
+    ):
+        assert result["check"] == "VERIFIED"
+        assert result["opening_paise"] is None
+        assert result["opening_source"] == "parser-zero"
+        assert result["opening_evidenced"] is False
+        assert result["opening_required"] is True
+
+    await set_manual_opening(ledger, import_id=import_id, opening_paise=0)
+    result = await inspect_import(ledger, import_id, sandbox_url=sandbox_url)
+    assert result["status"] == "review"
+    assert result["opening_paise"] == 0
+    assert result["opening_source"] == "manual"
+    assert result["opening_evidenced"] is True
+    assert result["opening_required"] is False
+
+
 async def test_empty_statement_in_review_is_not_extracted_again(ledger, monkeypatch):
     account = await helpers.bank(ledger)
     import_id = await helpers.upload(ledger, sbi_csv(), account_id=account["id"])

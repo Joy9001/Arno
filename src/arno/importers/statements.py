@@ -52,17 +52,31 @@ _SANDBOX_GATES: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] 
 )
 
 
-def _staged(row: Any, import_id: str) -> dict[str, Any] | None:
-    if row["status"] == "review" or (
+def _review_result(detail: dict[str, Any]) -> dict[str, Any]:
+    result = {
+        "ok": True,
+        "import_id": detail["import_id"],
+        "status": detail["status"],
+        "account": detail["account"],
+        "period": detail["period"],
+        "counts": detail["counts"],
+        "check": detail["check"],
+        "opening_paise": detail["opening_paise"] if detail["opening_evidenced"] else None,
+        "closing_paise": detail["closing_paise"],
+        "opening_source": detail["opening_source"],
+        "opening_evidenced": detail["opening_evidenced"],
+        "opening_required": detail["opening_required"],
+        "reason": detail["reason"],
+    }
+    if detail["status"] == "review" or detail["opening_required"]:
+        result["card"] = {"card": "import", "import_id": detail["import_id"]}
+    return result
+
+
+def _has_staged_rows(row: Any) -> bool:
+    return row["status"] == "review" or (
         row["status"] == "needs_input" and row["check_status"] is not None
-    ):
-        return {
-            "ok": True,
-            "import_id": import_id,
-            "status": row["status"],
-            "card": {"card": "import", "import_id": import_id},
-        }
-    return None
+    )
 
 
 def _sandbox_gate() -> asyncio.Semaphore:
@@ -127,9 +141,8 @@ async def inspect_import(
     )
     if row is None:
         raise ValueError(f"No such import {import_id!r}.")
-    staged = _staged(row, import_id)
-    if staged:
-        return staged
+    if _has_staged_rows(row):
+        return _review_result(await import_payload(conn, import_id))
     if row["status"] in ("committed", "rejected"):
         return {
             "ok": True,
@@ -276,9 +289,8 @@ async def submit_import(
     )
     if row is None:
         raise ValueError(f"No such import {import_id!r}.")
-    staged = _staged(row, import_id)
-    if staged:
-        return staged
+    if _has_staged_rows(row):
+        return _review_result(await import_payload(conn, import_id))
     if row["status"] in ("committed", "rejected"):
         return {
             "ok": True,
@@ -362,23 +374,7 @@ async def submit_import(
             ),
         }
     await finalize_extracted(conn, import_id, extracted, text=text)
-    detail = await import_payload(conn, import_id)
-    final_status = detail["status"]
-    result_payload: dict[str, Any] = {
-        "ok": True,
-        "import_id": import_id,
-        "status": final_status,
-        "account": detail["account"],
-        "period": detail["period"],
-        "counts": detail["counts"],
-        "opening_paise": detail["opening_paise"],
-        "closing_paise": detail["closing_paise"],
-        "opening_required": detail["opening_required"],
-        "reason": detail["reason"],
-    }
-    if final_status == "review" or detail["opening_required"]:
-        result_payload["card"] = {"card": "import", "import_id": import_id}
-    return result_payload
+    return _review_result(await import_payload(conn, import_id))
 
 
 __all__ = [

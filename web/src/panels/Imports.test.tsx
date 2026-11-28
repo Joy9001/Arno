@@ -74,6 +74,8 @@ it("shows opening feedback only when there is a message to display", async () =>
     ...record("imp_opening", "review"),
     account: { id: "card", name: "Test Card", kind: "card" },
     check: "VERIFIED",
+    opening_paise: 0,
+    opening_source: "parser-zero",
     opening_required: true,
     reason: null,
   };
@@ -96,6 +98,11 @@ it("shows opening feedback only when there is a message to display", async () =>
 
   render(<ImportsPanel importId="imp_opening" />);
   const opening = await screen.findByRole<HTMLInputElement>("textbox", { name: "Amount owed (₹)" });
+  expect(opening.value).toBe("");
+  const help = screen.getByText(/still needs confirmation/);
+  expect(opening.getAttribute("aria-describedby")).toBe(help.id);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save opening" }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Commit import" }).disabled).toBe(true);
   const feedback = screen.getByRole("status");
   expect(feedback.classList.contains("notice")).toBe(false);
   fireEvent.change(opening, { target: { value: "12.30" } });

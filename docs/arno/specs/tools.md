@@ -285,6 +285,9 @@ import_statement(
 **Output:** On inspect (`script` and `statement` omitted), `needs_password`, `ready_script`, or
 `ready_vision` (rendered page images). On submit, `{"ok": false, "error": ...}` when a script or
 balance check fails, else `{"ok": true, "import_id", "status", "account", "period", "counts", ...}`.
+Submission and reopening a staged review return the same opening evidence and action fields.
+`opening_required` means the review card still needs a user answer, even if the arithmetic passed.
+The tool returns an `opening_paise` amount only when `opening_evidenced` is true.
 [import.md](import.md) owns the flow and the review card.
 
 ### `categorize_import`
