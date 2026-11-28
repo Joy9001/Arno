@@ -1201,6 +1201,8 @@ async def test_an_opening_that_does_not_add_up_keeps_the_import_blocked(ledger):
     detail = await set_manual_opening(ledger, import_id=import_id, opening_paise=-100000)
 
     assert detail["opening_evidenced"] is False
+    # The review card says why, not just that the opening was saved.
+    assert "the rows add up to a closing of" in detail["reason"]
     with pytest.raises((ConflictLedgerError, InvalidLedgerError)):
         await commit_import(ledger, import_id)
     assert await ledger_balance(ledger, card["id"]) == 0

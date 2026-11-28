@@ -107,10 +107,56 @@ it("shows opening feedback only when there is a message to display", async () =>
   expect(feedback.classList.contains("notice")).toBe(false);
   fireEvent.change(opening, { target: { value: "12.30" } });
   fireEvent.click(screen.getByRole("button", { name: "Save opening" }));
-  expect(await screen.findByText("Opening saved. Opening and rows do not add up to the closing balance.")).toBe(feedback);
-  expect(feedback.classList.contains("notice")).toBe(true);
+  // A saved opening that does not balance says so, and does not look like a success.
+  expect(
+    await screen.findByText(
+      "Opening saved, but the statement does not balance with it: Opening and rows do not add up to the closing balance.",
+    ),
+  ).toBe(feedback);
+  expect(feedback.classList.contains("notice")).toBe(false);
+  expect(feedback.classList.contains("error")).toBe(true);
   expect(opening.value).toBe("12.30");
   expect(screen.queryByRole("button", { name: "Commit import" })).toBeNull();
+});
+
+it("accepts a negative opening typed with a Unicode minus or a dash", async () => {
+  const detail: ImportRecord = {
+    ...record("imp_credit", "review"),
+    account: { id: "card", name: "Test Card", kind: "card" },
+    check: "VERIFIED",
+    opening_paise: 0,
+    opening_source: "parser-zero",
+    opening_required: true,
+    reason: null,
+  };
+  const sent: unknown[] = [];
+  installFetch((url, init) => {
+    if (url === "/api/accounts") return respond({ accounts: [] });
+    if (url.startsWith("/api/imports?")) return respond({ imports: [], next_cursor: null });
+    if (url === "/api/imports/imp_credit") return respond(detail);
+    if (url === "/api/imports/imp_credit/opening") {
+      sent.push(JSON.parse(String(init?.body)).opening_paise);
+      return respond(detail);
+    }
+    return undefined;
+  });
+
+  render(<ImportsPanel importId="imp_credit" />);
+  const opening = await screen.findByRole<HTMLInputElement>("textbox", { name: "Amount owed (₹)" });
+  const save = () => fireEvent.click(screen.getByRole("button", { name: "Save opening" }));
+
+  fireEvent.change(opening, { target: { value: "2804.9x" } });
+  save();
+  const invalid = /up to two decimals/;
+  expect(await screen.findByText(invalid)).toBeTruthy();
+  fireEvent.change(opening, { target: { value: "−2,804.97" } });
+  expect(screen.queryByText(invalid)).toBeNull(); // editing clears the old error
+  save();
+  await waitFor(() => expect(sent).toEqual([-280497]));
+  fireEvent.change(opening, { target: { value: "– 2804.97" } });
+  save();
+  await waitFor(() => expect(sent).toEqual([-280497, -280497]));
+  expect(screen.queryByText(invalid)).toBeNull();
 });
 
 it("keeps chat statement lines collapsed and paginates the filtered rows", async () => {

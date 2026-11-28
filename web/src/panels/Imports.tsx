@@ -534,12 +534,13 @@ function OpeningBalance({
 }) {
   const card = detail.account?.kind === "card";
   const savedOpening = detail.opening_source === "manual" ? detail.opening_paise : null;
-  const openingNotice = [
-    savedOpening !== null && "Opening saved.",
-    detail.check !== "VERIFIED" && detail.reason,
-  ]
-    .filter(Boolean)
-    .join(" ");
+  // This card shows only while the opening is unresolved, so a saved opening here did not balance.
+  const balanced = detail.check === "VERIFIED";
+  const reason = balanced ? null : detail.reason?.replace(/\.$/, "");
+  const openingNotice =
+    savedOpening !== null && !balanced
+      ? `Opening saved, but the statement does not balance with it: ${reason ?? "the checks did not pass"}.`
+      : [savedOpening !== null && "Opening saved.", reason && `${reason}.`].filter(Boolean).join(" ");
   const [value, setValue] = useState(() =>
     savedOpening === null ? "" : ((card ? -savedOpening : savedOpening) / 100).toFixed(2),
   );
@@ -582,7 +583,7 @@ function OpeningBalance({
             "or with a minus sign if the card was in credit."
           : "Enter the account's balance at the start of the period."}
       </p>
-      <p className={openingNotice ? "notice" : "sr-only"} role="status">
+      <p className={!openingNotice ? "sr-only" : balanced ? "notice" : "error"} role="status">
         {openingNotice}
       </p>
       {error && (
@@ -599,7 +600,10 @@ function OpeningBalance({
             autoComplete="off"
             value={value}
             disabled={busy}
-            onChange={(event) => setValue(event.target.value)}
+            onChange={(event) => {
+              setValue(event.target.value);
+              setError(null);
+            }}
           />
         </label>
         <button type="button" disabled={busy || !value.trim()} onClick={() => void save()}>
@@ -619,7 +623,8 @@ function OpeningBalance({
 
 /** The route takes integer paise; rupees are converted here exactly once. */
 function openingToPaise(raw: string): { paise: number } | { error: string } {
-  const value = raw.replaceAll(",", "").trim();
+  // A minus pasted from a statement PDF or typed on some keyboards is U+2212 or a dash, not "-".
+  const value = raw.replaceAll(",", "").replace(/[‐-―−﹣－]/g, "-").replace(/\s+/g, "");
   const parts = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(value);
   if (!parts) {
     return { error: "Enter rupees with up to two decimals, for example 4,450 or 4450.50." };

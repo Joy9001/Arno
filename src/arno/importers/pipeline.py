@@ -20,6 +20,7 @@ from arno.importers.balance_plan import (
 )
 from arno.importers.checks import (
     check_statement,
+    failure_reason,
     opening_is_evidenced,
     stated_opening_to_ledger,
 )
@@ -508,7 +509,7 @@ async def set_manual_opening(
     reason = row["reason"]
     if rows:
         status = "review" if check.get("status") == "VERIFIED" else "needs_input"
-        reason = None if status == "review" else check.get("reason")
+        reason = None if status == "review" else failure_reason(check)
     async with conn.transaction():
         await conn.execute(
             """
