@@ -1,5 +1,5 @@
 ﻿import { describe, expect, it } from "vitest";
-import { ledgerCitations } from "./ledger-citation";
+import { citedLedgerCitations, ledgerCitations } from "./ledger-citation";
 
 describe("ledger citations", () => {
   it("uses only complete rows returned by the same run_query", () => {
@@ -24,5 +24,22 @@ describe("ledger citations", () => {
       },
     ]);
     expect(ledgerCitations([{ ...part, toolName: "other" }])).toEqual([]);
+  });
+
+  it("lists only the rows the reply cites, not every row a query read", () => {
+    const query = {
+      type: "tool-call",
+      toolName: "run_query",
+      result: {
+        columns: ["movement_id", "payee_name", "amount_paise", "date"],
+        rows: [
+          ["mov_cited", "Cafe", 1425, "2026-10-06"],
+          ["mov_read", "Shop", 50000, "2026-10-07"],
+        ],
+      },
+    };
+    const reply = { type: "text", text: "Food was ₹14.25 [movement:mov_cited]; [movement:mov_unknown]." };
+    expect(citedLedgerCitations([query, reply]).map((row) => row.id)).toEqual(["mov_cited"]);
+    expect(citedLedgerCitations([query])).toEqual([]);
   });
 });

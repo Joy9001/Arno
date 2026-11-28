@@ -3,14 +3,10 @@
 import { StreamdownTextPrimitive } from "@assistant-ui/react-streamdown";
 import { code } from "@streamdown/code";
 import { memo, useMemo, type ComponentProps, type FC } from "react";
-import {
-  InlineCitation,
-  type Citation,
-} from "@/components/ai-elements/inline-citation";
+import { InlineCitation } from "@/components/ai-elements/inline-citation";
 import {
   LedgerCitationPreview,
   useLedgerCitations,
-  type LedgerCitation,
 } from "@/components/ai-elements/ledger-citation";
 import { useSources } from "@/components/ai-elements/sources";
 
@@ -24,64 +20,57 @@ type CitationNode = {
   children?: CitationNode[];
 };
 
-function citationPlugin(sources: Citation[], ledger: LedgerCitation[]) {
-  return () => (tree: CitationNode) => {
-    const visit = (node: CitationNode) => {
-      if (!node.children || node.type === "link") return;
-      node.children = node.children.flatMap((child) => {
-        if (child.type !== "text" || !child.value) {
-          visit(child);
-          return [child];
-        }
-        const pieces = child.value.split(/(\[\d+\]|\[movement:mov_[\w-]+\])/g);
-        return pieces.filter(Boolean).map((piece) => {
-          const source =
-            sources.find((item) => piece === `[${item.id}]`) ??
-            ledger.find((item) => piece === `[movement:${item.id}]`);
-          return source
-            ? {
-                type: "link",
-                url:
-                  "amount" in source
-                    ? source.url
-                    : `https://arno.invalid/source/${encodeURIComponent(source.id)}`,
-                children: [{ type: "text", value: piece }],
-              }
-            : { type: "text", value: piece };
-        });
+/**
+ * Turns `[n]` and `[movement:<id>]` into links that `CitationLink` resolves when it renders.
+ * Streamdown caches a parsed block by its text, so resolving here would freeze a marker whose
+ * row or source reached the message after the text was first parsed, as happens while streaming.
+ */
+const citationPlugin = () => (tree: CitationNode) => {
+  const visit = (node: CitationNode) => {
+    if (!node.children || node.type === "link") return;
+    node.children = node.children.flatMap((child) => {
+      if (child.type !== "text" || !child.value) {
+        visit(child);
+        return [child];
+      }
+      const pieces = child.value.split(/(\[\d+\]|\[movement:mov_[\w-]+\])/g);
+      return pieces.filter(Boolean).map((piece) => {
+        const movement = /^\[movement:(mov_[\w-]+)\]$/.exec(piece)?.[1];
+        const source = /^\[(\d+)\]$/.exec(piece)?.[1];
+        const url = movement
+          ? `https://arno.invalid/movement/${movement}`
+          : source
+            ? `https://arno.invalid/source/${encodeURIComponent(source)}`
+            : undefined;
+        return url
+          ? { type: "link", url, children: [{ type: "text", value: piece }] }
+          : { type: "text", value: piece };
       });
-    };
-    visit(tree);
+    });
   };
+  visit(tree);
+};
+
+const plugins = [...markdownRemarkPlugins, citationPlugin];
+
+/** A citation resolved against the message as it is now; an unknown one stays plain text. */
+function CitationLink({ href, children, className }: ComponentProps<"a">) {
+  const sources = useSources();
+  const ledger = useLedgerCitations();
+  const movement = ledger.find((item) => item.url === href);
+  if (movement) return <LedgerCitationPreview source={movement} />;
+  const source = sources.find(
+    (item) => `https://arno.invalid/source/${encodeURIComponent(item.id)}` === href,
+  );
+  return source ? (
+    <InlineCitation source={source}>{children}</InlineCitation>
+  ) : (
+    <span className={className}>{children}</span>
+  );
 }
 
 const MarkdownTextImpl: FC = () => {
-  const sources = useSources();
-  const ledger = useLedgerCitations();
-  const plugins = useMemo(
-    () => [...markdownRemarkPlugins, citationPlugin(sources, ledger)],
-    [sources, ledger],
-  );
-  const components = useMemo(
-    () => ({
-      ...defaultComponents,
-      a: ({ href, children, className }: ComponentProps<"a">) => {
-        const movement = ledger.find((item) => item.url === href);
-        if (movement) return <LedgerCitationPreview source={movement} />;
-        const source = sources.find(
-          (item) =>
-            `https://arno.invalid/source/${encodeURIComponent(item.id)}` ===
-            href,
-        );
-        return source ? (
-          <InlineCitation source={source}>{children}</InlineCitation>
-        ) : (
-          <span className={className}>{children}</span>
-        );
-      },
-    }),
-    [sources, ledger],
-  );
+  const components = useMemo(() => ({ ...defaultComponents, a: CitationLink }), []);
   return (
     <StreamdownTextPrimitive
       containerClassName="aui-md"

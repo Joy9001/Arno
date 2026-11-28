@@ -68,6 +68,19 @@ export function ledgerCitations(parts: readonly unknown[]): LedgerCitation[] {
   );
 }
 
+/** The rows the reply cites as `[movement:<id>]`, not every row its queries read. */
+export function citedLedgerCitations(parts: readonly unknown[]): LedgerCitation[] {
+  const cited = new Set(
+    parts.flatMap((part) =>
+      part && typeof part === "object" && "type" in part && part.type === "text" &&
+      "text" in part && typeof part.text === "string"
+        ? Array.from(part.text.matchAll(/\[movement:(mov_[\w-]+)\]/g), (match) => match[1])
+        : [],
+    ),
+  );
+  return ledgerCitations(parts).filter((row) => cited.has(row.id));
+}
+
 export function useLedgerCitations(): LedgerCitation[] {
   return ledgerCitations(useAuiState((state) => state.message.parts));
 }

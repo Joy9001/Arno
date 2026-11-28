@@ -1,6 +1,6 @@
 ﻿import { useAuiState } from "@assistant-ui/react";
 import { safeSourceUrl, type Citation } from "./inline-citation";
-import { LedgerCitationPreview, useLedgerCitations } from "./ledger-citation";
+import { LedgerCitationPreview, citedLedgerCitations } from "./ledger-citation";
 
 export function useSources(): Citation[] {
   const parts = useAuiState((state) => state.message.parts);
@@ -14,7 +14,7 @@ export function useSources(): Citation[] {
 
 export function Sources() {
   const sources = useSources();
-  const ledger = useLedgerCitations();
+  const ledger = citedLedgerCitations(useAuiState((state) => state.message.parts));
   const total = sources.length + ledger.length;
   if (!total) return null;
   return (
