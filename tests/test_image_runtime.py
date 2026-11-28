@@ -31,7 +31,7 @@ def test_api_image_has_writable_workspace_and_restore_tools():
     _run_in_image(
         "ARNO_API_TEST_IMAGE",
         "set -eu; test -w /app; test -w /app/README.md; "
-        "test -w /app/pre-migration; arno --help >/dev/null; "
+        "test -w /app/pre-migration; test -w /backups; arno --help >/dev/null; "
         "pg_dump --version; pg_restore --version; psql --version; "
         "restic version; rclone version >/dev/null",
     )
