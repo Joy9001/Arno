@@ -2,7 +2,7 @@
 
 __all__ = ["__version__"]
 
-__version__ = "0.4.2"
+__version__ = "0.5.0"
 
 # TODO(completion-checklist): two human gates, not code: a second person installs from
 # docs/arno/operations/self-hosting.md alone, and the owner has four weeks of daily use without a

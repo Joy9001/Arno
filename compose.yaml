@@ -34,7 +34,7 @@ services:
 
   api:
     build: .
-    image: ghcr.io/joy9001/arno:${ARNO_VERSION:-0.4.2}
+    image: ghcr.io/joy9001/arno:${ARNO_VERSION:-0.5.0}
     restart: unless-stopped
     logging: *default-logging
     env_file:
