@@ -163,7 +163,11 @@ def encode_saved_turn(ui_message: dict[str, Any]) -> list[str]:
             chunks.append(
                 _event_chunk({"type": "text-delta", "id": text_id, "delta": part.get("text", "")})
             )
-            chunks.append(_event_chunk({"type": "text-end", "id": text_id}))
+            end: dict[str, Any] = {"type": "text-end", "id": text_id}
+            # The metadata holds a model's own search citations and where they sit in the text.
+            if part.get("providerMetadata"):
+                end["providerMetadata"] = part["providerMetadata"]
+            chunks.append(_event_chunk(end))
         elif kind == "source-url":
             chunks.append(
                 _event_chunk({key: value for key, value in part.items() if value is not None})

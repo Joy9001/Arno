@@ -359,9 +359,11 @@ def _body_text(message: dict[str, Any]) -> str:
 def _transcript_view(messages: list[Any]) -> list[Any]:
     """The turn's messages as the transcript should show them.
 
-    `dump_messages` runs a response's consecutive text parts together ("done.Next"), so they get a
-    blank line between them first. A response whose tool call came back as a retry was a draft
-    that talked about data it never got, so its words are dropped and only the answer survives.
+    `dump_messages` runs a response's consecutive text parts together ("done.Next"), so each but
+    the last gets a blank line after it first. Their text is left otherwise as it is: the merge
+    shifts each part's citation positions onto the joined text, and stripping would move them.
+    A response whose tool call came back as a retry was a draft that talked about data it never
+    got, so its words are dropped and only the answer survives.
     """
     retried = {
         str(part.tool_call_id)
@@ -381,10 +383,9 @@ def _transcript_view(messages: list[Any]) -> list[Any]:
             if isinstance(part, TextPart):
                 if draft:
                     continue
-                if parts and isinstance(parts[-1], TextPart):
-                    joined = f"{parts[-1].content.strip()}\n\n{part.content.strip()}"
-                    parts[-1] = replace(parts[-1], content=joined)
-                    continue
+                previous = parts[-1] if parts else None
+                if isinstance(previous, TextPart) and not previous.content.endswith("\n\n"):
+                    parts[-1] = replace(previous, content=f"{previous.content}\n\n")
             parts.append(part)
         view.append(replace(message, parts=parts) if parts else message)
     return view

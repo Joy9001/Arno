@@ -66,7 +66,9 @@ def _assert_client_schema(sse: str) -> None:
     result = subprocess.run(
         ["node", "--input-type=module", "-e", VALIDATE_JS],
         input=sse,
-        text=True,
+        # Node reads UTF-8. Windows' default text encoding cannot write ₹ or emoji, and the failed
+        # write leaves Node waiting on stdin forever.
+        encoding="utf-8",
         cwd=WEB,
         capture_output=True,
     )
@@ -313,3 +315,33 @@ async def test_save_turn_serializes_datetime_in_tool_return(ledger):
     row = await ledger.fetchrow("SELECT content FROM messages WHERE id = $1", saved["messages"][0])
     assert row is not None
     assert "2026-11-27T17:08:47" in str(row["content"])
+
+
+def test_a_models_own_search_citations_keep_their_place_through_save_and_replay():
+    from pydantic_ai.messages import Citation, ContentCitationAnchor, WebCitationSource
+
+    from arno.agent.history import _transcript_view
+
+    def cited(text: str, url: str) -> TextPart:
+        anchor = ContentCitationAnchor(start=0, end=len(text.rstrip()))
+        return TextPart(
+            text, citations=[Citation(sources=[WebCitationSource(url=url)], anchor=anchor)]
+        )
+
+    # Gemini can answer in several text parts, each with its own citations.
+    first, second = "The repo rate is 5.25% 🙂.  ", "₹ loans cost more."
+    reply = ModelResponse(
+        parts=[cited(first, "https://a.example"), cited(second, "https://b.example")]
+    )
+    part = ui_messages(_transcript_view([reply]))[0]["parts"][0]
+    text = part["text"]
+    citations = part["providerMetadata"]["pydantic_ai"]["citations"]
+    assert [text[c["anchor"]["start"] : c["anchor"]["end"]] for c in citations] == [
+        first.rstrip(),
+        second,
+    ]
+
+    replay = "".join(encode_saved_turn({"id": "msg", "parts": [part]}))
+    ends = [chunk for chunk in _chunks(replay) if chunk["type"] == "text-end"]
+    assert ends[0]["providerMetadata"]["pydantic_ai"]["citations"] == citations
+    _assert_client_schema(replay)
