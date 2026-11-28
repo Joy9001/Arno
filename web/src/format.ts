@@ -57,6 +57,30 @@ export function formatMomentShort(value: string | null | undefined): string {
   return date.toLocaleString("en-IN", { weekday: "short", hour: "numeric", minute: "2-digit" });
 }
 
+/** "4:04 pm". */
+export function clockTime(date: Date | null): string {
+  return date
+    ? date
+        .toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true })
+        .toLowerCase()
+        .replace(/\u202f/g, " ")
+    : "";
+}
+
+/** "Today", "Yesterday", or "Mon, 24 Nov", with the year only when it isn't this one. */
+export function dayLabel(day: Date, today: Date): string {
+  const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+  if (sameDay(day, today)) return "Today";
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (sameDay(day, yesterday)) return "Yesterday";
+  return day.toLocaleDateString("en-IN", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    ...(day.getFullYear() !== today.getFullYear() && { year: "numeric" }),
+  });
+}
+
 /** "in 3 h", "5 min ago", or "just now". Round numbers only: this is a hint, not a clock. */
 export function formatRelative(value: string | null | undefined, now = Date.now()): string {
   if (!value) return "—";

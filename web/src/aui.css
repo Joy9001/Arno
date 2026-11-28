@@ -707,6 +707,12 @@
   padding-right: 2px;
 }
 
+/* In the sidebar the list takes the column's full height; the column itself scrolls. */
+.chat-list .aui-history-list {
+  max-height: none;
+  overflow-y: visible;
+}
+
 .aui-history-empty,
 .aui-history-error {
   padding: 10px 10px 4px;

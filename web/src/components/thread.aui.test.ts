@@ -1,6 +1,89 @@
+import { createElement } from "react";
+import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { PartState } from "@assistant-ui/react";
-import { classifyParts, pendingApprovalToolCallIds, runActivityStartsAt } from "./thread.aui";
+import {
+  Commentary,
+  classifyParts,
+  newDay,
+  pendingApprovalToolCallIds,
+  runActivityStartsAt,
+  sentAt,
+  stepTimes,
+} from "./thread.aui";
+
+describe("Commentary", () => {
+  const long = "A lot of spending is uncategorized.\nLet me look at those rows next.";
+  const label = (props: { ms?: number; streaming?: boolean }) =>
+    render(createElement(Commentary, { text: long, children: long, ...props })).container
+      .querySelector('[data-slot="reasoning-trigger"]')?.textContent;
+
+  it("folds a long note behind its state and time", () => {
+    expect(label({ streaming: true })).toBe("Thinking…");
+    expect(label({ ms: 5200 })).toBe("Thought for 5s");
+    expect(label({ ms: 400 })).toBe("Thought");
+    expect(label({})).toBe("Thought");
+  });
+
+  it("leaves a one-liner unfolded", () => {
+    const { container } = render(
+      createElement(Commentary, { text: "Checking now.", ms: 5000, children: "Checking now." }),
+    );
+    expect(container.querySelector('[data-slot="reasoning-trigger"]')).toBeNull();
+    expect(container.textContent).toBe("Checking now.");
+  });
+});
+
+describe("sentAt and newDay", () => {
+  const loadedAt = new Date(2026, 10, 28, 12, 0);
+  const asked = { role: "user", createdAt: loadedAt, metadata: { custom: { created_at: "2026-11-27T16:04:00+05:30" } } };
+  const replied = {
+    role: "assistant",
+    createdAt: loadedAt,
+    metadata: { custom: {}, timing: { streamStartTime: new Date(2026, 10, 27, 16, 4, 5).getTime() } },
+  };
+
+  it("uses the saved time over the load time, and a reply's run start", () => {
+    expect(sentAt(asked)?.toISOString()).toBe("2026-11-27T10:34:00.000Z");
+    expect(sentAt(replied)?.getTime()).toBe(new Date(2026, 10, 27, 16, 4, 5).getTime());
+    expect(sentAt({ role: "user", createdAt: loadedAt })).toBe(loadedAt);
+  });
+
+  it("opens a day only where the day changes", () => {
+    const later = { role: "user", createdAt: loadedAt };
+    expect(newDay(replied, undefined)).toBe(new Date(2026, 10, 27).getTime());
+    expect(newDay(later, replied)).toBe(new Date(2026, 10, 28).getTime());
+    expect(newDay(replied, { ...replied })).toBeNull();
+  });
+});
+
+describe("stepTimes", () => {
+  const thinking = part({ type: "reasoning", text: "Checking accounts." });
+  const words = part({ type: "text", text: "Let me look." });
+  const call = part({
+    type: "tool-call",
+    toolCallId: "c1",
+    toolName: "run_query",
+    status: { type: "complete" },
+  });
+  const mark =(ms: unknown) => part({ type: "data", name: "step-time", data: { ms } });
+
+  it("labels each step's first words with the time that ends the step", () => {
+    const parts = [thinking, words, call, call, mark(6_000), call, mark(900), words, mark(4_000)];
+    expect(stepTimes(parts)).toEqual({ 0: 6_000, 7: 4_000 });
+  });
+
+  it("ignores a step still running and a marker without a number", () => {
+    expect(stepTimes([words, call])).toEqual({});
+    expect(stepTimes([words, mark("soon")])).toEqual({});
+  });
+
+  it("keeps the markers out of view", () => {
+    const parts = [words, call, mark(6_000), words];
+    const { activity, visible } = classifyParts(parts, runActivityStartsAt(parts));
+    expect([...activity, ...visible]).not.toContain(2);
+  });
+});
 
 function part(value: Record<string, unknown>): PartState {
   return value as unknown as PartState;

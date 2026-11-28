@@ -12,13 +12,13 @@ import {
   useAuiState,
 } from "@assistant-ui/react";
 import {
+  ChevronDownIcon,
   Loader2Icon,
   PlusIcon,
   SearchIcon,
 } from "lucide-react";
 import {
   forwardRef,
-  Fragment,
   useEffect,
   useMemo,
   useState,
@@ -131,7 +131,7 @@ const dateGroupLabel = (
   return "Earlier";
 };
 
-const startOfLocalDay = (date: Date) =>
+export const startOfLocalDay = (date: Date) =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 
 const subscribeToNextDay = (onDayChange: () => void) => {
@@ -158,7 +158,7 @@ const getStartOfToday = () => startOfLocalDay(new Date());
 // the clock; a client-only mount groups on its first render.
 const getServerStartOfToday = () => undefined;
 
-const useStartOfToday = () =>
+export const useStartOfToday = () =>
   useSyncExternalStore<number | undefined>(
     subscribeToNextDay,
     getStartOfToday,
@@ -254,21 +254,27 @@ const ThreadListItemGroups: FC<{ searchQuery?: string }> = ({
   }
 
   return groups.map((group) => (
-    <Fragment key={group.label}>
-      <div
+    <details key={group.label} open className="group/day">
+      <summary
         data-slot="aui_thread-list-group-label"
-        className="text-muted-foreground px-2.5 pt-3 pb-1 text-xs font-medium"
+        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex cursor-pointer list-none items-center gap-1 rounded-md px-2.5 pt-3 pb-1 text-xs font-medium outline-none select-none focus-visible:ring-1 [&::-webkit-details-marker]:hidden"
       >
         {group.label}
-      </div>
-      {group.indices.map((index) => (
-        <ThreadListPrimitive.ItemByIndex
-          key={threadIds[index]}
-          index={index}
-          components={{ ThreadListItem }}
+        <ChevronDownIcon
+          aria-hidden="true"
+          className="size-3 -rotate-90 transition-transform group-open/day:rotate-0 motion-reduce:transition-none"
         />
-      ))}
-    </Fragment>
+      </summary>
+      <div className="flex flex-col gap-0.5">
+        {group.indices.map((index) => (
+          <ThreadListPrimitive.ItemByIndex
+            key={threadIds[index]}
+            index={index}
+            components={{ ThreadListItem }}
+          />
+        ))}
+      </div>
+    </details>
   ));
 };
 

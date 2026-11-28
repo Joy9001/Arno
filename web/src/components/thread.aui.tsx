@@ -14,7 +14,9 @@ import { formatElapsed, useTaskElapsed } from "@/components/assistant-ui/utils/t
 import { Reasoning } from "@/components/reasoning.aui";
 import { ToolFallback } from "@/components/tool-fallback.aui";
 import { Sources } from "@/components/ai-elements/sources";
-import { ghostButton, inkButton, paper } from "@/components/surfaces";
+import { ghostButton, inkButton, mono, paper } from "@/components/surfaces";
+import { startOfLocalDay, useStartOfToday } from "@/components/thread-list.aui";
+import { clockTime, dayLabel } from "@/format";
 import { cn } from "@/lib/utils";
 import { toolLabel } from "@/chat/tool-copy";
 import { hasStandaloneWidget } from "@/chat/widgets/results";
@@ -172,6 +174,7 @@ export const classifyParts = (
   const visible: (number | ReceiptKind)[] = [];
   const receipts: Record<ReceiptKind, number[]> = { correction: [], setup: [], preference: [] };
   parts.forEach((part, index) => {
+    if (isStepTime(part)) return;
     const data: unknown = part.type === "data" && part.name === "card" ? part.data : null;
     if (part.type === "tool-call") {
       if (isAttentionTool(part)) attention.push(index);
@@ -228,6 +231,51 @@ const firstLine = (text: string): string => {
   return line.length > 80 ? `${line.slice(0, 77)}…` : line;
 };
 
+/** The server ends each model step with this marker, live and saved alike. */
+const isStepTime = (part: PartState): boolean => part.type === "data" && part.name === "step-time";
+
+/** Each step's model time, keyed by the step's first reasoning or text part. */
+export const stepTimes = (parts: readonly PartState[]): Readonly<Record<number, number>> => {
+  const times: Record<number, number> = {};
+  let first: number | undefined;
+  parts.forEach((part, index) => {
+    if ((part.type === "text" || part.type === "reasoning") && first === undefined) {
+      first = index;
+    } else if (part.type === "data" && isStepTime(part)) {
+      const ms: unknown = (part.data as { ms?: unknown } | undefined)?.ms;
+      if (first !== undefined && typeof ms === "number") times[first] = ms;
+      first = undefined;
+    }
+  });
+  return times;
+};
+
+/**
+ * A one-line note shows as is; a longer one folds behind "Thought for Ns", like the assistant-ui
+ * Reasoning element.
+ */
+export const Commentary: FC<{
+  text: string;
+  ms?: number | undefined;
+  streaming?: boolean;
+  children: ReactNode;
+}> = ({ text, ms, streaming = false, children }) => {
+  if (firstLine(text) === text.trim()) return children;
+  const label = streaming
+    ? "Thinking…"
+    : ms !== undefined && ms >= 1000
+      ? `Thought for ${Math.round(ms / 1000)}s`
+      : "Thought";
+  return (
+    <Reasoning.Root variant="ghost" streaming={streaming} className="my-0">
+      <Reasoning.Trigger active={streaming} label={label} className="py-0.5" />
+      <Reasoning.Content aria-busy={streaming}>
+        <Reasoning.Text>{children}</Reasoning.Text>
+      </Reasoning.Content>
+    </Reasoning.Root>
+  );
+};
+
 const RunDuration: FC<{ timing: RunTiming | undefined; running: boolean }> = ({
   timing,
   running,
@@ -258,12 +306,15 @@ const RunActivityGroup: FC<{
   children,
 }) => {
   const timed = status === "running" || timing?.completedAt !== undefined;
+  const times = stepTimes(parts);
   const entries = indices.flatMap((index): RunActivityEntry[] => {
     const part = parts[index];
     if (part === undefined) return [];
     const content = (
       <MessagePrimitive.PartByIndex index={index} components={components} />
     );
+    const ms = times[index];
+    const streaming = status === "running" && part.status.type === "running";
     if (part.type === "tool-call") {
       return [
         {
@@ -280,7 +331,11 @@ const RunActivityGroup: FC<{
           id: `part-${index}`,
           kind: "commentary",
           label: "Thinking…",
-          content: <div className="text-xs leading-relaxed text-[var(--sub)]">{content}</div>,
+          content: (
+            <Commentary text={part.text} ms={ms} streaming={streaming}>
+              <div className="text-xs leading-relaxed text-[var(--sub)]">{content}</div>
+            </Commentary>
+          ),
         },
       ];
     }
@@ -290,7 +345,11 @@ const RunActivityGroup: FC<{
           id: `part-${index}`,
           kind: "commentary",
           label: firstLine(part.text),
-          content,
+          content: (
+            <Commentary text={part.text} ms={ms} streaming={streaming}>
+              {content}
+            </Commentary>
+          ),
         },
       ];
     }
@@ -443,6 +502,73 @@ const UserFile: FileMessagePartComponent = ({
   }
   return <span>{filename || "Attachment"}</span>;
 };
+type Dated = {
+  readonly role: string;
+  readonly createdAt?: Date;
+  readonly metadata?: {
+    readonly custom?: Record<string, unknown>;
+    readonly timing?: { readonly streamStartTime?: number };
+  };
+};
+
+/**
+ * When a message was sent. The runtime stamps a loaded message with the load time, so a loaded one
+ * uses its saved time; a reply counts from its run's start, the same moment live and reloaded.
+ */
+export const sentAt = (message: Dated): Date | undefined => {
+  const start = message.role === "assistant" ? message.metadata?.timing?.streamStartTime : undefined;
+  if (start !== undefined && Number.isFinite(start)) return new Date(start);
+  const saved = message.metadata?.custom?.["created_at"];
+  return typeof saved === "string" ? new Date(saved) : message.createdAt;
+};
+
+/** The start of the day a message opens, or null when the message before it shares that day. */
+export const newDay = (message: Dated, previous: Dated | undefined): number | null => {
+  const at = sentAt(message);
+  if (at === undefined) return null;
+  const day = startOfLocalDay(at);
+  const before = previous === undefined ? undefined : sentAt(previous);
+  return before !== undefined && startOfLocalDay(before) === day ? null : day;
+};
+
+/** A rule with the day's name where the conversation crosses into a new day. */
+function DaySeparator() {
+  const day = useAuiState((s) => newDay(s.message, s.thread.messages[s.message.index - 1]));
+  const today = useStartOfToday();
+  if (day === null || today === undefined) return null;
+  const label = dayLabel(new Date(day), new Date(today));
+  return (
+    <div
+      role="separator"
+      aria-label={label}
+      className={cn(mono, "text-muted-foreground flex items-center gap-3 px-2 py-1")}
+    >
+      <span aria-hidden="true" className="bg-border h-px flex-1" />
+      <span aria-hidden="true">{label}</span>
+      <span aria-hidden="true" className="bg-border h-px flex-1" />
+    </div>
+  );
+}
+
+/** The message's time, shown while the pointer or keyboard focus is on the message. */
+function SentTime() {
+  const ms = useAuiState((s) => sentAt(s.message)?.getTime());
+  if (ms === undefined) return null;
+  const at = new Date(ms);
+  return (
+    <time
+      dateTime={at.toISOString()}
+      className={cn(
+        mono,
+        "text-muted-foreground shrink-0 opacity-0 transition-opacity motion-reduce:transition-none",
+        "group-hover/message:opacity-100 group-focus-within/message:opacity-100",
+      )}
+    >
+      {clockTime(at)}
+    </time>
+  );
+}
+
 function UserMessage() {
   const id = useAuiState(
     (s) => s.message.metadata.custom?.server_id as string | undefined,
@@ -452,11 +578,15 @@ function UserMessage() {
       id={id ? `message-${id}` : undefined}
       tabIndex={id ? -1 : undefined}
       data-role="user"
-      className="scroll-mt-24 px-2"
+      className="group/message scroll-mt-24 px-2"
     >
+      <DaySeparator />
       <UserMessageAttachments />
-      <div className="aui-user-message-content ml-auto w-fit rounded-2xl bg-muted px-4 py-2">
-        <MessagePrimitive.Parts components={{ Image, File: UserFile }} />
+      <div className="flex items-center justify-end gap-2">
+        <SentTime />
+        <div className="aui-user-message-content w-fit min-w-0 rounded-2xl bg-muted px-4 py-2">
+          <MessagePrimitive.Parts components={{ Image, File: UserFile }} />
+        </div>
       </div>
     </MessagePrimitive.Root>
   );
@@ -531,8 +661,9 @@ function AssistantMessage() {
       id={id ? `message-${id}` : undefined}
       tabIndex={id ? -1 : undefined}
       data-role="assistant"
-      className="scroll-mt-24 px-2"
+      className="group/message scroll-mt-24 px-2"
     >
+      <DaySeparator />
       <div ref={runRef} className="aui-assistant-message-content">
         {(() => {
           const renderPart = (index: number) => (
@@ -605,10 +736,14 @@ function AssistantMessage() {
           </ActionBarPrimitive.Copy>
         </ActionBarPrimitive.Root>
         {AssistantActions && <AssistantActions />}
+        <SentTime />
       </div>
     </MessagePrimitive.Root>
   );
 }
+
+/** One size and a centered icon, so the composer's buttons line up. */
+const composerButton = "inline-flex size-7 shrink-0 items-center justify-center rounded-full";
 
 export function ThreadComposer({ autoFocus = false, components = {} }: {
   autoFocus?: boolean;
@@ -647,7 +782,7 @@ export function ThreadComposer({ autoFocus = false, components = {} }: {
                   s.composer.dictation == null
                 }
               >
-                <ComposerPrimitive.Dictate aria-label="Start voice input" className="aui-composer-dictate size-7 rounded-full text-muted-foreground hover:text-foreground">
+                <ComposerPrimitive.Dictate aria-label="Start voice input" className={cn(composerButton, "aui-composer-dictate text-muted-foreground hover:text-foreground")}>
                   <Mic size={16} />
                 </ComposerPrimitive.Dictate>
               </AuiIf>
@@ -657,17 +792,17 @@ export function ThreadComposer({ autoFocus = false, components = {} }: {
                   s.composer.dictation != null
                 }
               >
-                <ComposerPrimitive.StopDictation aria-label="Stop voice input" className="aui-composer-stop-dictation size-7 rounded-full text-destructive">
+                <ComposerPrimitive.StopDictation aria-label="Stop voice input" className={cn(composerButton, "aui-composer-stop-dictation text-destructive")}>
                   <Square size={14} />
                 </ComposerPrimitive.StopDictation>
               </AuiIf>
               <AuiIf condition={(s) => !s.composer.canCancel && !canResume(s)}>
-                <ComposerPrimitive.Send aria-label="Send message" className="aui-composer-send inline-flex size-7 items-center justify-center rounded-full bg-[var(--lime)] text-[var(--lime-ink)] disabled:opacity-50">
+                <ComposerPrimitive.Send aria-label="Send message" className={cn(composerButton, "aui-composer-send bg-[var(--lime)] text-[var(--lime-ink)] disabled:opacity-50")}>
                   <ArrowUp size={16} />
                 </ComposerPrimitive.Send>
               </AuiIf>
               <AuiIf condition={canResume}>
-                <ComposerPrimitive.Resume aria-label="Resume generating">
+                <ComposerPrimitive.Resume aria-label="Resume generating" className={composerButton}>
                   <Play size={16} />
                 </ComposerPrimitive.Resume>
               </AuiIf>
@@ -675,7 +810,7 @@ export function ThreadComposer({ autoFocus = false, components = {} }: {
                 {ComposerCancel ? (
                   <ComposerCancel />
                 ) : (
-                  <ComposerPrimitive.Cancel aria-label="Stop generating">
+                  <ComposerPrimitive.Cancel aria-label="Stop generating" className={composerButton}>
                     <Square size={14} />
                   </ComposerPrimitive.Cancel>
                 )}

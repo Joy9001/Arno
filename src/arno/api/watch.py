@@ -8,12 +8,12 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
-from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pydantic_ai.ui.vercel_ai.request_types import SubmitMessage, TextUIPart, UIMessage
 
 from arno import scheduled_questions as questions_mod
 from arno.agent import history as history_mod
 from arno.agent.deps import AgentDeps
+from arno.agent.history import ChatAdapter
 from arno.agent.turns import PreparationBusy, TurnBusy
 from arno.api.deps import Database, Session, current_session
 from arno.ledger.audit import new_id
@@ -89,7 +89,7 @@ async def _start_seeded_turn(
     try:
         await history_mod.mark_run_started(conn, thread_id, run_id)
         reply_id = f"msg_{uuid.uuid4().hex}"
-        adapter = VercelAIAdapter(
+        adapter = ChatAdapter(
             agent=app.state.agent,
             run_input=SubmitMessage(
                 id=thread_id,

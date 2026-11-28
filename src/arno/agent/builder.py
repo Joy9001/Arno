@@ -22,6 +22,7 @@ from pydantic_ai.ui.vercel_ai.response_types import SourceUrlChunk
 from arno.agent.capabilities import (
     InferenceContext,
     RootSpanIO,
+    StepTiming,
     ToolErrorsToModel,
     trim_old_tool_payloads,
 )
@@ -145,6 +146,7 @@ def build_agent(
     capabilities: list[AbstractCapability[Any]] = [
         InferenceContext(),
         RootSpanIO(),
+        StepTiming(),
         Caching(),
         ToolErrorsToModel(),
         ProcessHistory(trim),

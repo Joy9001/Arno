@@ -22,7 +22,8 @@ import "@xyflow/react/dist/style.css";
 import { ArrowLeft, ChevronRight, FileText, Workflow } from "lucide-react";
 import { toolErrorMessage, toolOutcome, toolOutcomeMeta, type ToolOutcome } from "../components/tool-fallback.aui";
 import { askAgent } from "../ask";
-import { formatPaise } from "../format";
+import { sentAt } from "../components/thread.aui";
+import { clockTime, formatPaise } from "../format";
 import { Orb } from "../Orb";
 import type { ProjectionPayload } from "../projection";
 import { parseVerdictReceipt } from "../projectionReceipt";
@@ -52,7 +53,10 @@ type Message = {
   role: string;
   content: readonly Part[];
   createdAt?: Date;
-  metadata?: { custom?: { server_id?: string } };
+  metadata?: {
+    custom?: { server_id?: string; created_at?: string };
+    timing?: { streamStartTime?: number; totalStreamTime?: number };
+  };
 };
 
 export type FlowStep = {
@@ -169,7 +173,7 @@ export function toTurns(messages: readonly Message[], running: boolean): FlowTur
         answerId: null,
         question: text,
         file: message.content.map(statementOf).find(Boolean) ?? null,
-        at: dateOf(message.createdAt),
+        at: dateOf(sentAt(message)),
         doneAt: null,
         steps: [],
         answer: "",
@@ -186,7 +190,7 @@ export function toTurns(messages: readonly Message[], running: boolean): FlowTur
         answerId: null,
         question: "The agent started",
         file: null,
-        at: dateOf(message.createdAt),
+        at: dateOf(sentAt(message)),
         doneAt: null,
         steps: [],
         answer: "",
@@ -196,7 +200,12 @@ export function toTurns(messages: readonly Message[], running: boolean): FlowTur
       turns.push(current);
     }
     current.answerId = messageId(message);
-    current.doneAt = dateOf(message.createdAt) ?? current.doneAt;
+    const timing = message.metadata?.timing;
+    const ended =
+      timing?.streamStartTime !== undefined && timing.totalStreamTime !== undefined
+        ? timing.streamStartTime + timing.totalStreamTime
+        : message.createdAt;
+    current.doneAt = dateOf(ended) ?? current.doneAt;
     for (const part of message.content) {
       const tool = toolOf(part);
       if (tool) {
@@ -224,11 +233,6 @@ export function toTurns(messages: readonly Message[], running: boolean): FlowTur
   }
   return turns;
 }
-
-const clockTime = (date: Date | null): string =>
-  date
-    ? date.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase().replace(/\u202f/g, " ")
-    : "";
 
 function duration(from: Date | null, to: Date | null): string | null {
   if (!from || !to) return null;

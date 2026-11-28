@@ -9,10 +9,12 @@ changes after it is saved. Both are written in one transaction on a finish, a st
 from __future__ import annotations
 
 import json
-from dataclasses import replace
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, override
 
+from pydantic_ai import CapabilityEvent
 from pydantic_ai.messages import (
     BinaryContent,
     ModelMessage,
@@ -24,14 +26,44 @@ from pydantic_ai.messages import (
     ToolReturnPart,
     UserPromptPart,
 )
-from pydantic_ai.ui.vercel_ai import VercelAIAdapter
-from pydantic_ai.ui.vercel_ai.response_types import DataChunk
+from pydantic_ai.ui.vercel_ai import VercelAIAdapter, VercelAIEventStream
+from pydantic_ai.ui.vercel_ai.response_types import BaseChunk, DataChunk
 
 from arno.db.conn import Connection
 from arno.ledger.audit import new_id
 
 RUN_STATUS = {"complete": "complete", "cancelled": "cancelled", "failed": "error"}
 IMAGE_PLACEHOLDER = "[Image omitted from stored history]"
+# Ends each model step in the transcript, live and saved alike; the chat labels the step with it.
+STEP_TIME_PART = "data-step-time"
+
+
+@dataclass(kw_only=True)
+class StepTimeEvent(CapabilityEvent, namespace="arno"):
+    """A model step's wall time, emitted by `StepTiming` the moment the step ends."""
+
+    ms: int
+
+
+class _StepTimeStream(VercelAIEventStream[Any, Any]):
+    @override
+    async def handle_capability_event(self, event: CapabilityEvent) -> AsyncIterator[BaseChunk]:
+        if isinstance(event, StepTimeEvent):
+            yield DataChunk(type=STEP_TIME_PART, data={"ms": event.ms})
+
+
+class ChatAdapter(VercelAIAdapter[Any, Any]):
+    """The Vercel AI adapter, plus each step's time at the point `ui_messages` saves it."""
+
+    @override
+    def build_event_stream(self) -> _StepTimeStream:
+        return _StepTimeStream(
+            self.run_input,
+            accept=self.accept,
+            sdk_version=self.sdk_version,
+            server_message_id=self.server_message_id,
+            manage_system_prompt=self.manage_system_prompt,
+        )
 
 
 def merge_assistant_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -90,7 +122,24 @@ def ui_messages(messages: list[ModelMessage]) -> list[dict[str, Any]]:
         message.model_dump(mode="json", by_alias=True)
         for message in VercelAIAdapter.dump_messages(messages, sdk_version=7)
     ]
+    _mark_step_times(dumped, messages)
     return merge_assistant_messages(dumped)
+
+
+def _mark_step_times(dumped: list[dict[str, Any]], messages: list[ModelMessage]) -> None:
+    """End each step with its model time, where the live stream puts it.
+
+    `dump_messages` gives one assistant message per response. When the counts differ the pairing
+    is unknown, so no step is marked and the chat shows "Thought" without a time.
+    """
+    responses = [message for message in messages if isinstance(message, ModelResponse)]
+    replies = [message for message in dumped if message.get("role") == "assistant"]
+    if len(responses) != len(replies):
+        return
+    for response, reply in zip(responses, replies, strict=True):
+        elapsed = (response.metadata or {}).get("elapsed_ms")
+        if isinstance(elapsed, int):
+            reply.setdefault("parts", []).append({"type": STEP_TIME_PART, "data": {"ms": elapsed}})
 
 
 def data_part(chunk: DataChunk) -> dict[str, Any]:
@@ -450,8 +499,11 @@ async def save_records(
         timing = run_timing(
             turn_messages,
             started_at=run_started_at,
-            # A finished run ends at its last response; a stopped or failed one ends now.
-            finished_at=None if ending == "complete" else datetime.now(UTC),
+            # The save runs as the run ends. A response's timestamp is when it began, so the
+            # last one would leave out the final answer; it is the end only without a run marker.
+            finished_at=(
+                datetime.now(UTC) if run_started_at is not None or ending != "complete" else None
+            ),
         )
         metadata: dict[str, Any] = reply.get("metadata") or {}
         reply["metadata"] = metadata

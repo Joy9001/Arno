@@ -15,10 +15,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_ai import ToolApproved
-from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 
 from arno.agent import history as history_mod
 from arno.agent.deps import AgentDeps
+from arno.agent.history import ChatAdapter
 from arno.agent.images import with_photos, with_statements
 from arno.agent.turns import TurnBusy, encode_saved_turn, pending_approvals
 from arno.api.deps import Database, PreparationDep, Session, current_session
@@ -408,10 +408,10 @@ async def post_chat(
 
     reply_id = f"msg_{uuid.uuid4().hex}"
     try:
-        run_input = VercelAIAdapter.build_run_input(_sanitized_run_input_bytes(body))
+        run_input = ChatAdapter.build_run_input(_sanitized_run_input_bytes(body))
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail="Invalid chat request.") from exc
-    adapter = VercelAIAdapter(
+    adapter = ChatAdapter(
         agent=app.state.agent,
         run_input=run_input,
         accept=request.headers.get("accept"),
@@ -589,6 +589,8 @@ async def get_thread_messages(request: Request, conn: Database, thread_id: str) 
                 **(content.get("metadata") or {}),
                 "server_id": row["id"],
                 "flagged_at": row["flagged_at"].isoformat() if row["flagged_at"] else None,
+                # The browser stamps a loaded message with the load time; this is when it was sent.
+                "created_at": row["created_at"].isoformat(),
             },
         }
         messages.append(content)

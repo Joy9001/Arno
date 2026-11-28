@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from collections.abc import AsyncIterable
 from dataclasses import replace
 from typing import Any, cast, override
 
 from pydantic import BaseModel
 from pydantic_ai import ModelSettings, RunContext, UsageLimits
-from pydantic_ai.capabilities import AbstractCapability, WrapRunHandler
+from pydantic_ai.capabilities import AbstractCapability, WrapModelRequestHandler, WrapRunHandler
 from pydantic_ai.messages import (
     AgentStreamEvent,
     ModelMessage,
@@ -27,6 +28,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import ModelRequestContext
 
 from arno.agent.deps import AgentDeps
+from arno.agent.history import StepTimeEvent
 from arno.agent.models import DEFAULT_CONTEXT_WINDOW
 from arno.agent.usage import COST_STOP_ERRORS
 
@@ -166,6 +168,24 @@ class InferenceContext(AbstractCapability[Any]):
             span.set_attribute("session.id", session_id)
             span.set_attribute("gen_ai.conversation.id", session_id)
         return await handler()
+
+
+class StepTiming(AbstractCapability[Any]):
+    """Time each model step for "Thought for Ns": sent to the chat live, kept on the response."""
+
+    @override
+    async def wrap_model_request(
+        self,
+        ctx: RunContext[Any],
+        *,
+        request_context: ModelRequestContext,
+        handler: WrapModelRequestHandler,
+    ) -> ModelResponse:
+        started = time.monotonic()
+        response = await handler(request_context)
+        elapsed_ms = round((time.monotonic() - started) * 1000)
+        await ctx.emit(StepTimeEvent(ms=elapsed_ms))
+        return replace(response, metadata={**(response.metadata or {}), "elapsed_ms": elapsed_ms})
 
 
 class ToolErrorsToModel(AbstractCapability[AgentDeps]):

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from pydantic_ai.messages import (
     ModelMessagesTypeAdapter,
@@ -201,6 +202,41 @@ async def test_a_multi_step_turn_is_saved_as_one_assistant_message(demo_ledger):
     assert stored["metadata"]["custom"]["runStatus"] == "complete"
 
 
+async def test_a_finished_run_is_timed_to_its_save_not_its_last_response(demo_ledger):
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+
+    from arno.agent.history import mark_run_started
+
+    thread = await create_thread(demo_ledger, title="timed")
+    history = load_history(thread)
+    await mark_run_started(demo_ledger, thread["id"], "run_timed")
+    await demo_ledger.execute(
+        "UPDATE conversations SET run_started_at = now() - interval '40 seconds' WHERE id = $1",
+        thread["id"],
+    )
+    started = await demo_ledger.fetchval(
+        "SELECT run_started_at FROM conversations WHERE id = $1", thread["id"]
+    )
+    # The final answer began 5 s after the start and took the rest of the 40 s to write.
+    turn = [
+        ModelRequest(parts=[UserPromptPart("food?")]),
+        ModelResponse(parts=[TextPart("Rs 19.")], timestamp=started + timedelta(seconds=5)),
+    ]
+    await save_records(
+        demo_ledger,
+        thread_id=thread["id"],
+        run_id="run_timed",
+        history=history,
+        turn_messages=turn,
+        ending="complete",
+    )
+    stored = await demo_ledger.fetchval(
+        "SELECT content FROM messages WHERE conversation_id = $1 AND role = 'assistant'",
+        thread["id"],
+    )
+    assert 40_000 <= stored["metadata"]["timing"]["totalStreamTime"] < 60_000
+
+
 async def test_a_reloaded_multi_step_turn_is_one_assistant_message(session_client, demo_ledger):
     def script(messages, info: AgentInfo) -> ModelResponse:
         done = any(
@@ -241,6 +277,9 @@ async def test_a_reloaded_multi_step_turn_is_one_assistant_message(session_clien
     assert assistant["metadata"]["timing"]["streamStartTime"] > 0
     assert assistant["metadata"]["timing"]["totalStreamTime"] >= 0
     assert assistant["metadata"]["custom"]["runStatus"] == "complete"
+    # The browser stamps loaded messages with the load time, so each carries when it was sent.
+    for message in thread["messages"]:
+        assert datetime.fromisoformat(message["metadata"]["created_at"]).tzinfo is not None
 
 
 def test_saved_history_keeps_the_instructions_on_the_last_request_only():
@@ -258,3 +297,82 @@ def test_saved_history_keeps_the_instructions_on_the_last_request_only():
 
     assert dumped[0].get("instructions") is None
     assert dumped[2]["instructions"] == "long instructions"
+
+
+async def test_a_step_ends_with_its_model_time_live_and_after_a_reload():
+    import asyncio
+
+    from pydantic_ai import Agent
+    from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+    from pydantic_ai.ui.vercel_ai.request_types import SubmitMessage, TextUIPart, UIMessage
+
+    from arno.agent.capabilities import StepTiming
+    from arno.agent.history import STEP_TIME_PART, ChatAdapter, ui_messages
+
+    async def stream(messages, info: AgentInfo):
+        if len(messages) == 1:
+            yield "Let me look at the rows."
+            await asyncio.sleep(0.3)
+            yield {0: DeltaToolCall(name="lookup", json_args="{}", tool_call_id="c1")}
+            yield {1: DeltaToolCall(name="lookup", json_args="{}", tool_call_id="c2")}
+        else:
+            yield "Done."
+
+    agent = Agent(FunctionModel(stream_function=stream), capabilities=[StepTiming()])
+
+    @agent.tool_plain
+    def lookup() -> str:
+        return "rows"
+
+    question = UIMessage(id="u1", role="user", parts=[TextUIPart(text="food?")])
+    adapter = ChatAdapter(
+        agent=agent,
+        run_input=SubmitMessage(id="t1", trigger="submit-message", messages=[question]),
+        sdk_version=7,
+    )
+    finished: list[Any] = []
+
+    async def keep(result) -> None:
+        finished.extend(result.all_messages())
+
+    chunks = [
+        json.loads(line[6:])
+        for chunk in [c async for c in adapter.encode_stream(adapter.run_stream(on_complete=keep))]
+        for line in chunk.splitlines()
+        if line.startswith("data: {")
+    ]
+    live = [(c["type"], c.get("data", {}).get("ms")) for c in chunks]
+    live_marks = [ms for kind, ms in live if kind == STEP_TIME_PART]
+    kinds = [kind for kind, _ in live]
+    mark = kinds.index(STEP_TIME_PART)
+    # The step's time follows the step's tool calls and comes before the next step's words.
+    assert kinds[:mark].count("tool-input-start") == 2
+    assert "text-start" in kinds[mark:]
+    assert live_marks[0] >= 300  # the whole streamed step, not the time to its first words
+
+    reloaded = ModelMessagesTypeAdapter.validate_json(ModelMessagesTypeAdapter.dump_json(finished))
+    [reply] = [m for m in ui_messages(reloaded) if m["role"] == "assistant"]
+    saved = [(p["type"], p.get("data", {}).get("ms")) for p in reply["parts"]]
+    assert [kind for kind, _ in saved] == [
+        "text",
+        "tool-lookup",
+        "tool-lookup",
+        STEP_TIME_PART,
+        "text",
+        STEP_TIME_PART,
+    ]
+    assert [ms for kind, ms in saved if kind == STEP_TIME_PART] == live_marks
+
+
+def test_steps_are_left_unmarked_when_responses_and_messages_do_not_pair():
+    from pydantic_ai.messages import ModelMessage
+
+    from arno.agent.history import _mark_step_times
+
+    dumped = [{"role": "assistant", "parts": [{"type": "text", "text": "Hi"}]}]
+    responses: list[ModelMessage] = [
+        ModelResponse(parts=[TextPart("Hi")], metadata={"elapsed_ms": 900}),
+        ModelResponse(parts=[TextPart("Again")], metadata={"elapsed_ms": 400}),
+    ]
+    _mark_step_times(dumped, responses)
+    assert dumped[0]["parts"] == [{"type": "text", "text": "Hi"}]

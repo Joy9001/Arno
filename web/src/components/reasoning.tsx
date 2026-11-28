@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
-import { BrainIcon, ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   CollapsibleRoot as Collapsible,
@@ -155,11 +155,13 @@ function ReasoningFade({
 function ReasoningTrigger({
   active,
   duration,
+  label,
   className,
   ...props
 }: React.ComponentProps<typeof CollapsibleTrigger> & {
   active?: boolean;
   duration?: number | undefined;
+  label?: React.ReactNode;
 }) {
   const durationText = duration ? ` (${duration}s)` : "";
 
@@ -172,11 +174,6 @@ function ReasoningTrigger({
       )}
       {...props}
     >
-      <BrainIcon
-        data-slot="reasoning-trigger-icon"
-        className="aui-reasoning-trigger-icon size-3.5 shrink-0"
-        aria-hidden="true"
-      />
       <span
         data-slot="reasoning-trigger-label"
         className={cn(
@@ -184,16 +181,15 @@ function ReasoningTrigger({
           active && "shimmer motion-reduce:animate-none",
         )}
       >
-        {active ? "Thinking…" : "Reasoning"}{durationText}
+        {label ?? (active ? "Thinking…" : "Reasoning")}{durationText}
       </span>
       <ChevronDownIcon
         data-slot="reasoning-trigger-chevron"
         className={cn(
           "aui-reasoning-trigger-chevron mt-0.5 size-4 shrink-0",
           "transition-transform duration-(--animation-duration) ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
-          "-rotate-90",
-          "group-data-open/trigger:rotate-0",
-          "group-data-panel-open/trigger:rotate-0",
+          "group-data-open/trigger:rotate-180",
+          "group-data-panel-open/trigger:rotate-180",
         )}
       />
     </CollapsibleTrigger>
