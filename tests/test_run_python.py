@@ -6,9 +6,9 @@ import base64
 import json
 
 import httpx
-import pytest
 
 from arno.tools import sandbox as sandbox_tools
+from tests.fixtures import import_helpers
 
 
 async def _attachment(conn, filename: str | None, data: bytes) -> str:
@@ -52,15 +52,47 @@ async def test_files_arrive_under_safe_names_and_the_result_comes_back(ledger):
     assert seen[0]["code"] == "print(42)"
 
 
-async def test_an_unknown_attachment_is_a_retry_for_the_model(ledger):
-    with pytest.raises(sandbox_tools.SandboxInputError, match="att_missing"):
-        await sandbox_tools.run_python(
-            ledger,
-            code="1",
-            attachment_ids=["att_missing"],
-            sandbox_url="http://sandbox:8001",
-            transport=_transport([]),
-        )
+async def test_an_unknown_attachment_returns_a_recovery_instruction(ledger):
+    seen: list[dict] = []
+    result = await sandbox_tools.run_python(
+        ledger,
+        code="1",
+        attachment_ids=["att_missing"],
+        sandbox_url="http://sandbox:8001",
+        transport=_transport(seen),
+    )
+    assert result["ok"] is False
+    assert "att_missing" in result["stderr"]
+    assert "pass its import_id" in result["stderr"]
+    assert not seen
+
+
+async def test_a_statement_script_can_use_its_import_id_to_read_the_file(ledger):
+    data = b"a,b\n1,2\n"
+    import_id = await import_helpers.upload(ledger, data, name="bank.csv")
+    seen: list[dict] = []
+    result = await sandbox_tools.run_python(
+        ledger,
+        code="print(42)",
+        attachment_ids=[],
+        import_id=import_id,
+        sandbox_url="http://sandbox:8001",
+        transport=_transport(seen),
+    )
+    assert result["ok"] is True
+    assert {name: base64.b64decode(content) for name, content in seen[0]["files"].items()} == {
+        "bank.csv": data
+    }
+    missing = await sandbox_tools.run_python(
+        ledger,
+        code="print(42)",
+        attachment_ids=[],
+        import_id="imp_missing",
+        sandbox_url="http://sandbox:8001",
+        transport=_transport(seen),
+    )
+    assert missing["ok"] is False and "imp_missing" in missing["stderr"]
+    assert len(seen) == 1
 
 
 async def test_output_is_capped_at_twenty_thousand_characters(ledger):

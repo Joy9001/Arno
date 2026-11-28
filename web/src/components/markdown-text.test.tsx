@@ -70,7 +70,7 @@ it("turns a streamed ledger citation into its row's chip", async () => {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 1000));
   });
-  expect(screen.getByRole("button", { name: "UPI/CAFE · ₹14.25" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "₹14.25" })).toBeTruthy();
   const text = document.body.textContent ?? "";
   expect(text).toContain("[movement:mov_unknown]");
   expect(text).not.toContain(`[movement:${ID}]`);

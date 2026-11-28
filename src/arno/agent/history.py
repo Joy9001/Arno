@@ -29,6 +29,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter, VercelAIEventStream
 from pydantic_ai.ui.vercel_ai.response_types import BaseChunk, DataChunk
 
+from arno.agent.usage import COST_STOP_ERRORS
 from arno.db.conn import Connection
 from arno.ledger.audit import new_id
 
@@ -50,6 +51,14 @@ class _StepTimeStream(VercelAIEventStream[Any, Any]):
     async def handle_capability_event(self, event: CapabilityEvent) -> AsyncIterator[BaseChunk]:
         if isinstance(event, StepTimeEvent):
             yield DataChunk(type=STEP_TIME_PART, data={"ms": event.ms})
+
+    @override
+    async def on_error(self, error: Exception) -> AsyncIterator[BaseChunk]:
+        if isinstance(error, COST_STOP_ERRORS):
+            # The turn saves its partial results and reports the specific stop.
+            raise error
+        async for chunk in super().on_error(error):
+            yield chunk
 
 
 class ChatAdapter(VercelAIAdapter[Any, Any]):

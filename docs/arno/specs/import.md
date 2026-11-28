@@ -43,6 +43,9 @@ The main agent drives extraction inside the chat turn through `import_statement`
 | **A: OCR, then vision if needed** | Statement images (PNG, JPEG, WebP) and scanned PDFs with no text layer | The sandbox probes the first page with LiteParse and OCRia-nano-1. On success, the agent uses `read_scan()` through `run_python` to inspect the full Markdown, including headers and footers, and writes an extraction script. If OCR fails or yields no text, the tool returns page images. The agent can also request `use_vision=true` and submit extracted rows directly if full OCR cannot read or verify the statement. |
 | **B: script** | Spreadsheets, CSV and other text formats, and digital PDFs with a text layer | `import_statement` returns a header preview and `attachment_id`; the main agent explores the file with `run_python` and submits a script via `import_statement(import_id, script=...)` |
 
+For either script path, the agent passes the same `import_id` to `run_python` to explore the
+file. The host resolves that import's stored attachment.
+
 A PDF over 150 pages (`MAX_DOC_PAGES`) is refused with advice to download shorter date ranges. A
 scanned PDF is capped at 12 pages (`MAX_SCANNED_PAGES`). Arno unwraps single-file ZIP archives and
 refuses multi-file archives so each statement gets its own review. Arno also refuses legacy `.doc`
@@ -60,6 +63,8 @@ Both paths treat statement text as data, never instructions, and run inside the 
 to `review` (or `needs_input` when only the opening balance or account is missing) and return an
 assistant-side review card. **Retry** (`POST /api/imports/{id}/retry`) resets a failed import so
 chat can run extraction again.
+Reopening a statement that is ready for review or waiting for an opening returns its existing
+card and preserves review decisions.
 
 ## Import pipeline
 

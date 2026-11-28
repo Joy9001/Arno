@@ -277,7 +277,7 @@ async def finalize_extracted(
         reason=reason,
     )
     if not written:
-        return "rejected"
+        return str(await conn.fetchval("SELECT status FROM imports WHERE id = $1", import_id))
     await suggest_transfers(conn, import_id, found.account["id"])
     return status
 

@@ -45,6 +45,8 @@ the same agent with the read tools only (`read_only=True`).
 Run limits: `TURN_LIMITS = UsageLimits(request_limit=40)` caps every chat run, and
 `ModelSettings(timeout=600)` is a 10-minute stream-stall guard with no total wall-clock cap.
 Scheduled questions keep their own stricter limits (`src/arno/jobs/questions.py`).
+At the request limit or daily spend cap, Arno saves the partial turn with the reason it stopped.
+Statement uploads and review progress remain available in **Activity → Imports**.
 
 ## Tool surface
 

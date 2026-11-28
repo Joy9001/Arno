@@ -87,7 +87,7 @@ card (UI-only curve data, [web interface](web-interface.md#agent-and-conversatio
 and reading an uploaded file. The model reads the data first with `run_query` and pastes what it
 needs into the script.
 
-**Input:** `run_python(code: str, attachment_ids: list[str] | None = None)`
+**Input:** `run_python(code: str, attachment_ids: list[str] | None = None, import_id: str | None = None)`
 
 **Output:** `{"ok": bool, "stdout": str, "stderr": str, "result_json": Any | None}`, with `stdout`
 and `stderr` capped at 20,000 characters. A script prints what it wants to see and writes a
@@ -95,10 +95,11 @@ JSON-serializable value to `result.json` to get it back as `result_json`.
 
 **Logic:** Posts `{code, files, timeout_seconds: 90}` to `{ARNO_SANDBOX_URL}/exec`. Each
 `attachment_id` is read from `attachments` and placed in the script's working directory under its
-own filename. The `sandbox` service runs the script in a fresh directory with no database, no
-network, no clock, and no secrets ([platform.md](platform.md#security-and-threat-model)). A sandbox outage or
-refusal returns `ok: false` with a plain message rather than raising. Any figure the agent states
-must come from this output.
+own filename. For a statement, pass the same `import_id` used with `import_statement`. The host
+resolves its file from the import record. The sandbox runs each script in a fresh directory with
+no database, network, clock, or secrets. See the [security model](platform.md#security-and-threat-model).
+An unavailable file or sandbox returns `ok: false` with a recovery message. Any figure the agent
+states must come from this output.
 
 ### `web_search`
 

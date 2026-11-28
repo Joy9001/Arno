@@ -131,7 +131,7 @@ def test_native_pydantic_ai_spans_and_http_spans_are_exported_with_one_agent_roo
     assert len(roots) == 1, [span.name for span in spans]
     root = roots[0]
     assert not root.parent_span_id
-    assert any(span.name == "GET /ping" for span in spans), [span.name for span in spans]
+    assert [span.name for span in spans if span.name.startswith("GET /ping")] == ["GET /ping"]
 
     tools = [span for span in spans if span.name.startswith("execute_tool")]
     assert [span.name for span in tools] == ["execute_tool echo"]

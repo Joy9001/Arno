@@ -158,12 +158,12 @@ const RECEIPT_LABELS = {
   setup: ["setup change", "setup changes"],
   preference: ["memory", "memories"],
 } as const;
-type ReceiptKind = keyof typeof RECEIPT_LABELS;
+type CardGroup = keyof typeof RECEIPT_LABELS | "import";
 
 /**
  * Where each part of a run goes: commentary, reasoning, and routine tools fold into the one
  * disclosure; a decision or broken step stays in `attention`; and the answer, grounded widgets,
- * and data cards stay visible below. Receipts of the same kind share a disclosure.
+ * and data cards stay visible below. Imports stack together and receipts share a disclosure.
  */
 export const classifyParts = (
   parts: readonly PartState[],
@@ -171,8 +171,10 @@ export const classifyParts = (
 ) => {
   const activity: number[] = [];
   const attention: number[] = [];
-  const visible: (number | ReceiptKind)[] = [];
-  const receipts: Record<ReceiptKind, number[]> = { correction: [], setup: [], preference: [] };
+  const visible: (number | CardGroup)[] = [];
+  const cardGroups: Record<CardGroup, number[]> = {
+    correction: [], setup: [], preference: [], import: [],
+  };
   parts.forEach((part, index) => {
     if (isStepTime(part)) return;
     const data: unknown = part.type === "data" && part.name === "card" ? part.data : null;
@@ -189,16 +191,17 @@ export const classifyParts = (
       data !== null &&
       typeof data === "object" &&
       "card" in data &&
-      (data.card === "correction" || data.card === "setup" || data.card === "preference")
+      (data.card === "correction" || data.card === "setup" ||
+        data.card === "preference" || data.card === "import")
     ) {
       const kind = data.card;
-      if (receipts[kind].length === 0) visible.push(kind);
-      receipts[kind].push(index);
+      if (cardGroups[kind].length === 0) visible.push(kind);
+      cardGroups[kind].push(index);
     } else {
       visible.push(index);
     }
   });
-  return { activity, attention, visible, receipts };
+  return { activity, attention, visible, cardGroups };
 };
 
 type RunTiming = { startedAt: number; completedAt?: number };
@@ -292,8 +295,6 @@ const RunActivityGroup: FC<{
   timing: RunTiming | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  attention?: ReactNode;
-  children?: ReactNode;
 }> = ({
   indices,
   parts,
@@ -302,8 +303,6 @@ const RunActivityGroup: FC<{
   timing,
   open,
   onOpenChange,
-  attention,
-  children,
 }) => {
   const timed = status === "running" || timing?.completedAt !== undefined;
   const times = stepTimes(parts);
@@ -372,10 +371,7 @@ const RunActivityGroup: FC<{
       entries={entries}
       open={open}
       onOpenChange={onOpenChange}
-      attention={attention}
-    >
-      {children}
-    </RunActivity>
+    />
   );
 };
 
@@ -613,7 +609,7 @@ function AssistantMessage() {
     () => runActivityStartsAt(messageParts),
     [messageParts],
   );
-  const { activity, attention, visible, receipts } = useMemo(
+  const { activity, attention, visible, cardGroups } = useMemo(
     () => classifyParts(messageParts, answerFrom),
     [messageParts, answerFrom],
   );
@@ -675,7 +671,14 @@ function AssistantMessage() {
           );
           const shown = visible.map((part) => {
             if (typeof part === "number") return renderPart(part);
-            const indices = receipts[part];
+            const indices = cardGroups[part];
+            if (part === "import") {
+              return (
+                <div key={part} role="group" aria-label="Statement reviews" className="flex flex-col gap-3 empty:hidden">
+                  {indices.map(renderPart)}
+                </div>
+              );
+            }
             const [singular, plural] = RECEIPT_LABELS[part];
             return (
               <details key={part} className="action-receipts">
@@ -694,32 +697,27 @@ function AssistantMessage() {
                 {attention.map(renderPart)}
               </div>
             ) : undefined;
-          if (activity.length === 0) {
-            return (
-              <>
-                {waiting}
-                {shown}
-              </>
-            );
-          }
           return (
-            <RunActivityGroup
-              indices={activity}
-              parts={messageParts}
-              components={components}
-              status={status}
-              timing={savedTiming ?? createdTiming}
-              open={runOpen}
-              onOpenChange={(nextOpen) => {
-                lockScroll();
-                setRunOpen(nextOpen);
-              }}
-              attention={waiting}
-            >
+            <>
+              {activity.length > 0 && (
+                <RunActivityGroup
+                  indices={activity}
+                  parts={messageParts}
+                  components={components}
+                  status={status}
+                  timing={savedTiming ?? createdTiming}
+                  open={runOpen}
+                  onOpenChange={(nextOpen) => {
+                    lockScroll();
+                    setRunOpen(nextOpen);
+                  }}
+                />
+              )}
+              {waiting}
               {shown.length > 0 ? (
                 <div className="flex flex-col gap-3">{shown}</div>
               ) : null}
-            </RunActivityGroup>
+            </>
           );
         })()}
         <Sources />

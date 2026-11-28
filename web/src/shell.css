@@ -191,6 +191,12 @@ h3 {
   padding-top: 69px;
 }
 
+@media (min-width: 901px) and (max-height: 800px) {
+  .talk[data-mode="ask"] .aui-thread-viewport:has(.ask-hero) {
+    padding-top: 0;
+  }
+}
+
 /* The user's own voice is cobalt; the agent writes on the ground. */
 .aui-chat .aui-user-message-content {
   border-radius: 24px 24px 6px 24px;

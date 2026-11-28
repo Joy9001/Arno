@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from pydantic_ai.messages import ModelResponse, TextPart
+from pydantic_ai import UsageLimits
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo
 
-from tests.agent_helpers import streaming_model
+from arno.agent import capabilities
+from tests.agent_helpers import streaming_model, streaming_steps
 from tests.import_fixtures import sbi_csv
 
 
@@ -64,6 +67,79 @@ def _events(response) -> list[dict]:
         for line in response.text.splitlines()
         if line.startswith("data: ") and line != "data: [DONE]"
     ]
+
+
+def test_request_limit_keeps_statement_cards_and_explains_how_to_continue(
+    session_client, monkeypatch
+):
+    monkeypatch.setattr(capabilities, "TURN_LIMITS", UsageLimits(request_limit=1))
+    locked_pdf = (Path(__file__).parent / "fixtures" / "locked-1234.pdf").read_bytes()
+    upload = session_client.post(
+        "/api/attachments",
+        files={"file": ("locked.pdf", locked_pdf, "application/pdf")},
+        data={"purpose": "statement"},
+    )
+    assert upload.status_code == 201
+    locked = upload.json()
+    pending = _upload(session_client)
+    body = _body("client_statement_limit", locked["id"], "Review these statements")
+    body["messages"][0]["parts"].extend(_body("unused", pending["id"])["messages"][0]["parts"])
+    model = streaming_model(
+        lambda messages, info: ModelResponse(
+            parts=[ToolCallPart("import_statement", {"import_id": locked["import_id"]})]
+        )
+    )
+    with session_client.app.state.agent.override(model=model):
+        response = session_client.post("/api/chat", json=body)
+
+    assert response.status_code == 200
+    events = _events(response)
+    kinds = [event["type"] for event in events]
+    assert "error" not in kinds
+    assert kinds.index("data-card") < kinds.index("data-ending") < kinds.index("finish")
+    note = events[kinds.index("data-ending")]["data"]["note"]
+    assert "request limit" in note
+    assert "Continue in chat" in note
+    thread = session_client.get("/api/threads/thread_statement/messages").json()
+    assert not thread["running"]
+    reply = next(message for message in thread["messages"] if message["role"] == "assistant")
+    assert any(
+        part["type"] == "data-ending" and part["data"]["note"] == note for part in reply["parts"]
+    )
+    assert any(
+        part["type"] == "data-card" and part["data"]["import_id"] == locked["import_id"]
+        for part in reply["parts"]
+    )
+    assert session_client.get(f"/api/imports/{pending['import_id']}").json()["status"] == "parsing"
+    monkeypatch.setattr(capabilities, "TURN_LIMITS", UsageLimits(request_limit=2))
+    resume = {
+        "id": body["id"],
+        "trigger": "submit-message",
+        "messages": [
+            {
+                "id": "client_statement_continue",
+                "role": "user",
+                "parts": [
+                    {
+                        "type": "text",
+                        "text": f"Please import statement {pending['import_id']} (sbi.csv).",
+                    }
+                ],
+            }
+        ],
+    }
+    model = streaming_steps(
+        ModelResponse(
+            parts=[ToolCallPart("import_statement", {"import_id": pending["import_id"]})]
+        ),
+        ModelResponse(parts=[TextPart("Ready to read.")]),
+    )
+    with session_client.app.state.agent.override(model=model):
+        continued = _events(session_client.post("/api/chat", json=resume))
+    result = next(
+        event["output"] for event in continued if event["type"] == "tool-output-available"
+    )
+    assert (result["import_id"], result["status"]) == (pending["import_id"], "ready_script")
 
 
 async def test_the_model_sees_the_statement_marker_and_never_the_password(session_client, ledger):

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import {
   AssistantRuntimeProvider,
   MessagePrimitive,
@@ -9,6 +9,7 @@ import {
 import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
+import { Thread } from "@/components/thread.aui";
 import { ChatDataRenderers, ChatToolFallback } from "./parts";
 import { ChatSurfaceContext } from "./surface";
 
@@ -63,11 +64,89 @@ it("shows the latest import panel once while keeping a different statement acces
   }
 
   render(<Chat />);
-  expect(await screen.findAllByPlaceholderText("Statement password")).toHaveLength(2);
+  expect(await screen.findAllByRole("article", { name: "Statement review" })).toHaveLength(2);
   const importReads = vi.mocked(api).mock.calls
     .map(([path]) => path)
     .filter((path) => path.startsWith("/api/imports/"));
   expect(importReads.sort()).toEqual(["/api/imports/current", "/api/imports/savings"]);
+});
+
+it("stacks distinct statement periods while keeping an in-flight opening save mounted", async ({ onTestFinished }) => {
+  vi.stubGlobal("ResizeObserver", class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  const reference = (importId: string) => ({
+    type: "data" as const,
+    name: "card",
+    data: { card: "import", import_id: importId },
+  });
+  const initial = [reference("card-import")];
+  const detail = {
+    import_id: "card-import",
+    account: { id: "card", kind: "card", name: "Test Card" },
+    status: "needs_input",
+    period: { start: "2026-10-25", end: "2026-11-24" },
+    opening_required: true,
+    lines: [],
+  };
+  let saved!: (next: typeof detail) => void;
+  const saving = new Promise<typeof detail>((resolve) => { saved = resolve; });
+  vi.mocked(api).mockReset().mockImplementation(async (path) => {
+    if (path.endsWith("/opening")) return saving;
+    if (path === "/api/accounts") return { accounts: [] };
+    if (path === "/api/imports/card-import") return detail;
+    return {
+      ...detail,
+      import_id: "other",
+      status: "review",
+      period: { start: "2026-05-25", end: "2026-06-24" },
+      opening_required: false,
+    };
+  });
+  function Chat({ content }: { content: ThreadMessageLike["content"] }) {
+    const runtime = useExternalStoreRuntime({
+      messages: [{ id: "reply", role: "assistant", content }],
+      convertMessage: (message: ThreadMessageLike) => message,
+      isRunning: true,
+      onNew: async () => {},
+    });
+    return (
+      <AssistantRuntimeProvider runtime={runtime}>
+        <ChatDataRenderers />
+        <Thread autoFocus={false} />
+      </AssistantRuntimeProvider>
+    );
+  }
+  const view = render(<Chat content={initial} />);
+  fireEvent.click(await screen.findByText("25 Oct 2026 – 24 Nov 2026"));
+  const input = await screen.findByRole("textbox", { name: "Amount owed (₹)" });
+  fireEvent.change(input, { target: { value: "12.30" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save opening" }));
+
+  const withActivity = [...initial, { type: "reasoning" as const, text: "Reading another statement" }];
+  view.rerender(<Chat content={withActivity} />);
+  expect(screen.getByRole("textbox", { name: "Amount owed (₹)" })).toBe(input);
+  view.rerender(<Chat content={[...withActivity, reference("card-import"), reference("other")]} />);
+  expect(screen.getByRole("textbox", { name: "Amount owed (₹)" })).toBe(input);
+  expect(screen.getByRole("button", { name: "Saving…" }).hasAttribute("disabled")).toBe(true);
+  const stack = within(screen.getByRole("group", { name: "Statement reviews" }));
+  const november = await stack.findByRole("article", { name: "25 Oct 2026 – 24 Nov 2026" });
+  const june = await stack.findByRole("article", { name: "25 May 2026 – 24 Jun 2026" });
+  expect(stack.getAllByRole("article")).toEqual([november, june]);
+  expect(november.querySelector("details")?.open).toBe(true);
+  expect(june.querySelector("details")?.open).toBe(false);
+  expect(within(november).getByText("Needs input")).toBeTruthy();
+  expect(within(june).getByText("Review", { exact: true })).toBeTruthy();
+
+  expect(api).toHaveBeenCalledWith("/api/imports/card-import/opening", {
+    method: "POST",
+    body: JSON.stringify({ opening_paise: 1230 }),
+  });
+  saved({ ...detail, status: "review", opening_required: false });
+  await within(november).findByRole("button", { name: "Commit import" });
 });
 
 describe("a pending confirm card", () => {

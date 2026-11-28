@@ -42,7 +42,8 @@ docker compose --profile obs up -d
 `TracerProvider` with a `BatchSpanProcessor` and `OTLPSpanExporter`, then turns on three sources of
 spans:
 
-- `FastAPIInstrumentor` traces every HTTP request.
+- `FastAPIInstrumentor` traces HTTP requests and skips the ASGI send and receive events for each
+  chunk. Long chat streams therefore keep one HTTP request span.
 - `AsyncPGInstrumentor` traces every SQL query.
 - `Agent.instrument_all()` traces agent runs, model requests, and tool calls with native `gen_ai.*`
   attributes, which Phoenix converts to OpenInference on ingestion.

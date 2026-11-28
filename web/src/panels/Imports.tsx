@@ -1,5 +1,5 @@
 import { ActivityPager } from "./ActivityPager";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Dialog } from "radix-ui";
 import {
   AlertCircle,
@@ -532,10 +532,19 @@ function OpeningBalance({
   detail: ImportRecord;
   onSaved: (next: ImportRecord) => void;
 }) {
-  const [value, setValue] = useState("");
+  const card = detail.account?.kind === "card";
+  const savedOpening = detail.opening_source === "manual" ? detail.opening_paise : null;
+  const openingNotice = [
+    savedOpening !== null && "Opening saved.",
+    detail.check !== "VERIFIED" && detail.reason,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const [value, setValue] = useState(() =>
+    savedOpening === null ? "" : ((card ? -savedOpening : savedOpening) / 100).toFixed(2),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const card = detail.account?.kind === "card";
 
   async function save() {
     const parsed = openingToPaise(value);
@@ -550,7 +559,6 @@ function OpeningBalance({
         method: "POST",
         body: JSON.stringify({ opening_paise: parsed.paise }),
       });
-      setValue("");
       onSaved(next);
     } catch (caught) {
       setError(errorMessage(caught));
@@ -573,9 +581,9 @@ function OpeningBalance({
           : "This statement prints no opening and the ledger has none. Enter the account's " +
             "balance at the start of the period."}
       </p>
-      {detail.check && detail.check !== "VERIFIED" && detail.reason && (
-        <p className="notice">{detail.reason}</p>
-      )}
+      <p className={openingNotice ? "notice" : "sr-only"} role="status">
+        {openingNotice}
+      </p>
       {error && (
         <p className="error" role="alert">
           {error}
@@ -587,7 +595,6 @@ function OpeningBalance({
           <input
             inputMode="decimal"
             autoComplete="off"
-            placeholder={card ? "4450.00" : "25000.00"}
             value={value}
             disabled={busy}
             onChange={(event) => setValue(event.target.value)}
@@ -860,6 +867,7 @@ export function ImportsPanel({
   const [deepLinkError, setDeepLinkError] = useState<string | null>(null);
   const [deepLinkRetry, setDeepLinkRetry] = useState(0);
   const detailRef = useRef<HTMLElement | null>(null);
+  const detailHeadingId = useId();
   // A poll that started before a write must not overwrite the write's newer payload.
   const writeSeq = useRef(0);
   const loadedImport = useRef<string | null>(null);
@@ -1066,6 +1074,15 @@ export function ImportsPanel({
     );
   }
 
+  const period = selected?.period;
+  const periodLabel = period?.start && period.end
+    ? `${formatDate(period.start)} – ${formatDate(period.end)}`
+    : null;
+  const filename = selected?.attachment?.filename;
+  const accountName = selected?.account?.name ?? "Unassigned";
+  const reviewDecisions = selected?.status === "review" ? decisions : 0;
+  const Review = reviewOnly ? "details" : Fragment;
+
   return (
     <section className="panel act-imports">
       {!reviewOnly && <header className="panel-head">
@@ -1236,7 +1253,13 @@ export function ImportsPanel({
           )}
         </section>}
 
-        <section className="subcard imports-detail" ref={detailRef} aria-busy={busy !== null}>
+        <article
+          className="subcard imports-detail"
+          data-inline-review={reviewOnly || undefined}
+          ref={detailRef}
+          aria-labelledby={selected ? detailHeadingId : undefined}
+          aria-busy={busy !== null}
+        >
           {deepLinkError && !selected && (
             <div className="act-error" role="alert">
               <AlertCircle size={18} strokeWidth={1.8} aria-hidden="true" />
@@ -1272,27 +1295,56 @@ export function ImportsPanel({
             </p>
           )}
           {selected && (
-            <>
-              <div className="act-detail-head">
-                <div>
-                  <h3>
-                    {selected.account?.name ?? "Unassigned"} <StatusBadge status={selected.status} />
-                  </h3>
-                  <p className="fine">
-                    {selected.attachment?.filename ?? "statement"} ·{" "}
-                    {selected.period?.start
-                      ? `${formatDate(selected.period.start)} to ${formatDate(selected.period.end)}`
-                      : "period unknown"}
-                    {selected.check ? ` · ${selected.check}` : ""}
-                  </p>
-                  {selected.status === "review" && decisions > 0 && (
-                    <p className="act-decision-note">
-                      <span className="badge warn">
-                        {decisions} {decisions === 1 ? "decision" : "decisions"} left
+            <Review>
+              {reviewOnly && (
+                <summary className="act-statement-summary">
+                  <ChevronRight size={16} aria-hidden="true" />
+                  <span className="act-statement-heading">
+                    <strong id={detailHeadingId}>
+                      {periodLabel ?? filename ?? "Statement review"}
+                    </strong>
+                    <StatusBadge status={selected.status} />
+                    <span className="fine">
+                      {accountName}
+                      {periodLabel && filename ? ` · ${filename}` : ""}
+                    </span>
+                    {(selected.opening_required || reviewDecisions > 0) && (
+                      <span className="act-statement-decisions">
+                        {selected.opening_required && (
+                          <span>
+                            {selected.opening_source === "manual" ? "Check saved opening" : "Opening amount needed"}
+                          </span>
+                        )}
+                        {reviewDecisions > 0 && (
+                          <span>{reviewDecisions} {reviewDecisions === 1 ? "line decision" : "line decisions"}</span>
+                        )}
                       </span>
+                    )}
+                  </span>
+                </summary>
+              )}
+              <div className="act-detail-head">
+                {!reviewOnly && (
+                  <div>
+                    <h3 id={detailHeadingId}>
+                      {accountName} <StatusBadge status={selected.status} />
+                    </h3>
+                    <p className="fine">
+                      {filename ?? "statement"} ·{" "}
+                      {period?.start
+                        ? `${formatDate(period.start)} to ${formatDate(period.end)}`
+                        : "period unknown"}
+                      {selected.check ? ` · ${selected.check}` : ""}
                     </p>
-                  )}
-                </div>
+                    {reviewDecisions > 0 && (
+                      <p className="act-decision-note">
+                        <span className="badge warn">
+                          {reviewDecisions} {reviewDecisions === 1 ? "decision" : "decisions"} left
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                )}
                 <div className="act-detail-actions">
                   <button
                     type="button"
@@ -1369,7 +1421,9 @@ export function ImportsPanel({
                 </Dialog.Portal>
               </Dialog.Root>
 
-              {selected.reason && <p className="notice">{selected.reason}</p>}
+              {selected.reason && (!selected.opening_required || selected.check === "VERIFIED") && (
+                <p className="notice">{selected.reason}</p>
+              )}
 
               {selected.categorize ? (
                 <CategorizeStatus importId={selected.import_id} state={selected.categorize} />
@@ -1643,9 +1697,9 @@ export function ImportsPanel({
                 </>
               )}
 
-            </>
+            </Review>
           )}
-        </section>
+        </article>
       </div>
 
     </section>

@@ -1,7 +1,7 @@
 ﻿import { useAuiState } from "@assistant-ui/react";
 import { HoverCard } from "radix-ui";
 import { useId, useState } from "react";
-import { formatPaise } from "../../format";
+import { formatDate, formatPaise } from "../../format";
 
 export type LedgerCitation = {
   id: string;
@@ -97,22 +97,20 @@ export function LedgerCitationPreview({ source }: { source: LedgerCitation }) {
           aria-describedby={descriptionId}
           onClick={() => setOpen(!open)}
           onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}
-          className="rounded-full border border-white/20 px-2 text-[var(--lime)] underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--lime)]"
+          className="inline-flex whitespace-nowrap rounded-full bg-[var(--lime)]/10 px-1.5 align-baseline text-[0.85em] font-medium tabular-nums text-[var(--lime)] hover:bg-[var(--lime)]/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--lime)]"
         >
-          {source.label} · {formatPaise(source.amount)}
+          {formatPaise(source.amount)}
         </button>
       </HoverCard.Trigger>
-      <span id={descriptionId} className="sr-only">{source.date} · {source.id}</span>
+      <span id={descriptionId} className="sr-only">{source.label}, {formatDate(source.date)}</span>
       <HoverCard.Portal>
         <HoverCard.Content
           sideOffset={6}
-          className="z-50 rounded-xl border border-white/10 bg-[var(--surface-2)] p-3 text-sm text-[var(--text)] shadow-xl"
+          className="z-50 max-w-xs rounded-xl border border-white/10 bg-[var(--surface-2)] p-3 text-sm text-[var(--text)] shadow-xl"
         >
-          <strong>{source.label}</strong>
-          <p>
-            {formatPaise(source.amount)} · {source.date}
-          </p>
-          <p className="text-xs text-[var(--sub)]">{source.id}</p>
+          <strong className="tabular-nums">{formatPaise(source.amount)}</strong>
+          <span className="text-[var(--sub)]"> · {formatDate(source.date)}</span>
+          <p className="mt-1 break-words text-xs text-[var(--sub)]">{source.label}</p>
         </HoverCard.Content>
       </HoverCard.Portal>
     </HoverCard.Root>

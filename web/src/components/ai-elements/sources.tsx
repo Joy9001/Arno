@@ -1,5 +1,6 @@
 ﻿import { useAuiState } from "@assistant-ui/react";
 import { safeSourceUrl, type Citation } from "./inline-citation";
+import { formatDate } from "../../format";
 import { LedgerCitationPreview, citedLedgerCitations } from "./ledger-citation";
 
 export function useSources(): Citation[] {
@@ -58,8 +59,11 @@ export function Sources() {
       {ledger.length > 0 && (
         <ul className="mt-2.5 space-y-1.5 border-t border-white/[0.06] pt-2.5">
           {ledger.map((source) => (
-            <li key={source.id}>
+            <li key={source.id} className="flex min-w-0 items-baseline gap-1.5 text-xs">
               <LedgerCitationPreview source={source} />
+              <span className="truncate text-[var(--sub)]" title={source.label}>
+                {formatDate(source.date)} · {source.label}
+              </span>
             </li>
           ))}
         </ul>

@@ -101,7 +101,7 @@ describe("classifyParts", () => {
       activity: [0],
       attention: [],
       visible: [1],
-      receipts: { correction: [], setup: [], preference: [] },
+      cardGroups: { correction: [], setup: [], preference: [], import: [] },
     });
   });
 
@@ -146,7 +146,7 @@ describe("classifyParts", () => {
       activity: [0, 1, 3, 5],
       attention: [4],
       visible: [2, 6, 7],
-      receipts: { correction: [], setup: [], preference: [] },
+      cardGroups: { correction: [], setup: [], preference: [], import: [] },
     });
   });
 
@@ -181,7 +181,7 @@ describe("classifyParts", () => {
       activity: [0, 1, 2],
       attention: [],
       visible: [3],
-      receipts: { correction: [], setup: [], preference: [] },
+      cardGroups: { correction: [], setup: [], preference: [], import: [] },
     });
   });
 
@@ -204,8 +204,8 @@ describe("classifyParts", () => {
     expect(classifyParts(parts, runActivityStartsAt(parts))).toEqual({
       activity: [],
       attention: [6],
-      visible: ["correction", 1, "setup", "preference", 7],
-      receipts: { correction: [0, 2], setup: [3], preference: [4, 5] },
+      visible: ["correction", "import", "setup", "preference", 7],
+      cardGroups: { correction: [0, 2], setup: [3], preference: [4, 5], import: [1] },
     });
   });
 

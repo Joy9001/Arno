@@ -52,6 +52,19 @@ _SANDBOX_GATES: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] 
 )
 
 
+def _staged(row: Any, import_id: str) -> dict[str, Any] | None:
+    if row["status"] == "review" or (
+        row["status"] == "needs_input" and row["check_status"] is not None
+    ):
+        return {
+            "ok": True,
+            "import_id": import_id,
+            "status": row["status"],
+            "card": {"card": "import", "import_id": import_id},
+        }
+    return None
+
+
 def _sandbox_gate() -> asyncio.Semaphore:
     loop = asyncio.get_running_loop()
     gate = _SANDBOX_GATES.get(loop)
@@ -106,7 +119,7 @@ async def inspect_import(
     """Inspect an import's file and return what the main agent needs next."""
     row = await conn.fetchrow(
         """
-        SELECT i.status, a.id AS attachment_id, a.filename, a.data
+        SELECT i.status, i.check_status, a.id AS attachment_id, a.filename, a.data
         FROM imports i LEFT JOIN attachments a ON a.id = i.attachment_id
         WHERE i.id = $1
         """,
@@ -114,6 +127,9 @@ async def inspect_import(
     )
     if row is None:
         raise ValueError(f"No such import {import_id!r}.")
+    staged = _staged(row, import_id)
+    if staged:
+        return staged
     if row["status"] in ("committed", "rejected"):
         return {
             "ok": True,
@@ -252,7 +268,7 @@ async def submit_import(
         raise ValueError("Pass either `script` or `statement`, not both.")
     row = await conn.fetchrow(
         """
-        SELECT i.status, a.id AS attachment_id, a.data
+        SELECT i.status, i.check_status, a.id AS attachment_id, a.data
         FROM imports i LEFT JOIN attachments a ON a.id = i.attachment_id
         WHERE i.id = $1
         """,
@@ -260,6 +276,9 @@ async def submit_import(
     )
     if row is None:
         raise ValueError(f"No such import {import_id!r}.")
+    staged = _staged(row, import_id)
+    if staged:
+        return staged
     if row["status"] in ("committed", "rejected"):
         return {
             "ok": True,
@@ -291,7 +310,9 @@ async def submit_import(
         if valid_account is None:
             raise ValueError(f"No active bank, card, wallet, or cash account {account_id!r}.")
         await conn.execute(
-            "UPDATE imports SET account_id = $1, updated_at = now() WHERE id = $2",
+            "UPDATE imports SET account_id = $1, updated_at = now() WHERE id = $2 "
+            "AND status NOT IN ('review', 'committed', 'rejected') "
+            "AND NOT (status = 'needs_input' AND check_status IS NOT NULL)",
             account_id,
             import_id,
         )
@@ -340,8 +361,9 @@ async def submit_import(
                 "import_statement again."
             ),
         }
-    final_status = await finalize_extracted(conn, import_id, extracted, text=text)
+    await finalize_extracted(conn, import_id, extracted, text=text)
     detail = await import_payload(conn, import_id)
+    final_status = detail["status"]
     result_payload: dict[str, Any] = {
         "ok": True,
         "import_id": import_id,

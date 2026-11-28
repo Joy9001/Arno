@@ -14,7 +14,6 @@ import { parseProjectionReceipt } from "../projectionReceipt";
 import type { CashQuality, Movement, NotificationItem } from "../types";
 import { useApi } from "../useApi";
 import { FirstRun, FirstRunStarters } from "./FirstRun";
-import { firstRunSteps } from "./firstRunSteps";
 
 /** `/api/home`: cash on hand, the projection, unread notifications, and recent movements. */
 export type HomePayload = {
@@ -78,8 +77,6 @@ function NoticedCards({ starters }: { starters: ReactNode }) {
     );
   }
   const data: HomePayload = { ...home.data, projection: parsedProjection };
-  // Until cash, the forecast, and recaps all have something to show, the home says what each needs.
-  const firstRun = firstRunSteps(data).some((step) => !step.ready);
 
   async function act(item: NotificationItem, open: boolean) {
     setBusy(item.id);
@@ -104,7 +101,7 @@ function NoticedCards({ starters }: { starters: ReactNode }) {
       onAct={(item, open) => void act(item, open)}
     />
   );
-  if (!firstRun) {
+  if (data.ledger.movements > 0) {
     return (
       <>
         {starters}
@@ -114,7 +111,7 @@ function NoticedCards({ starters }: { starters: ReactNode }) {
   }
   return (
     <>
-      {data.ledger.movements === 0 ? <FirstRunStarters /> : starters}
+      <FirstRunStarters />
       <FirstRun data={data} />
       {view(true)}
     </>

@@ -42,7 +42,7 @@ def bootstrap_observability(app: FastAPI | None = None) -> TracerProvider | None
     _provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
     trace.set_tracer_provider(_provider)
     if app is not None:
-        FastAPIInstrumentor.instrument_app(app)
+        FastAPIInstrumentor.instrument_app(app, exclude_spans=["send", "receive"])
     AsyncPGInstrumentor().instrument()
     # Keep binary payloads (images) out of spans.
     Agent.instrument_all(InstrumentationSettings(include_binary_content=False))

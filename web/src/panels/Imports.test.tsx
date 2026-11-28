@@ -65,6 +65,47 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+async function openChatReview() {
+  fireEvent.click(await screen.findByText("01 Oct 2026 – 31 Oct 2026"));
+}
+
+it("shows opening feedback only when there is a message to display", async () => {
+  const detail: ImportRecord = {
+    ...record("imp_opening", "review"),
+    account: { id: "card", name: "Test Card", kind: "card" },
+    check: "VERIFIED",
+    opening_required: true,
+    reason: null,
+  };
+  installFetch((url) => {
+    if (url === "/api/accounts") return respond({ accounts: [] });
+    if (url.startsWith("/api/imports?")) return respond({ imports: [], next_cursor: null });
+    if (url === "/api/imports/imp_opening") return respond(detail);
+    if (url === "/api/imports/imp_opening/opening") {
+      return respond({
+        ...detail,
+        status: "needs_input",
+        check: "DISCREPANCY",
+        opening_source: "manual",
+        opening_paise: -1230,
+        reason: "Opening and rows do not add up to the closing balance.",
+      });
+    }
+    return undefined;
+  });
+
+  render(<ImportsPanel importId="imp_opening" />);
+  const opening = await screen.findByRole<HTMLInputElement>("textbox", { name: "Amount owed (₹)" });
+  const feedback = screen.getByRole("status");
+  expect(feedback.classList.contains("notice")).toBe(false);
+  fireEvent.change(opening, { target: { value: "12.30" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save opening" }));
+  expect(await screen.findByText("Opening saved. Opening and rows do not add up to the closing balance.")).toBe(feedback);
+  expect(feedback.classList.contains("notice")).toBe(true);
+  expect(opening.value).toBe("12.30");
+  expect(screen.queryByRole("button", { name: "Commit import" })).toBeNull();
+});
+
 it("keeps chat statement lines collapsed and paginates the filtered rows", async () => {
   const detail: ImportRecord = {
     ...record("imp_lines", "committed"),
@@ -98,6 +139,7 @@ it("keeps chat statement lines collapsed and paginates the filtered rows", async
   });
 
   render(<ImportsPanel importId="imp_lines" reviewOnly />);
+  await openChatReview();
   const summary = await screen.findByText("Statement lines");
   expect(summary.parentElement?.hasAttribute("open")).toBe(false);
   fireEvent.click(summary);
@@ -120,6 +162,7 @@ describe("the statement password card", () => {
       return undefined;
     });
     render(<ImportsPanel importId="imp_1" reviewOnly />);
+    await openChatReview();
     expect(await screen.findByPlaceholderText("Statement password")).toBeTruthy();
     expect(screen.queryByText("Bring in a statement")).toBeNull();
     expect(screen.queryByText("Recent imports")).toBeNull();
@@ -237,6 +280,7 @@ describe("chat hand-offs from the import panel", () => {
       });
 
       render(<ImportsPanel importId="imp_r" reviewOnly />);
+      await openChatReview();
       const commitBtn = await screen.findByRole("button", { name: "Commit import" });
       fireEvent.click(commitBtn);
 
@@ -262,6 +306,7 @@ describe("chat hand-offs from the import panel", () => {
       });
 
       render(<ImportsPanel importId="imp_ready" reviewOnly />);
+      await openChatReview();
       const btn = await screen.findByRole("button", { name: "Continue in chat" });
       expect(screen.getByText("Ready")).toBeTruthy();
       expect(screen.queryByText("Parsing")).toBeNull();

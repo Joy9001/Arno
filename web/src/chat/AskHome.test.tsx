@@ -1,9 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import * as http from "../api";
 import { formatDate } from "../format";
 import { parseProjectionReceipt } from "../projectionReceipt";
 import type { NotificationItem } from "../types";
-import { NoticedView, type HomePayload } from "./AskHome";
+import { AskBelow, NoticedView, type HomePayload } from "./AskHome";
 
 function missed(id: string, schedule: string, due: string): NotificationItem {
   return {
@@ -35,6 +36,24 @@ function home(alerts: NotificationItem[]): HomePayload {
     ledger: { movements: 3, spending: 3, first_date: "2026-09-01" },
   };
 }
+
+it("keeps the normal home cards when a new account is missing its balance", async ({ onTestFinished }) => {
+  const data = home([
+    missed("november", "monthly", "2026-11-16"),
+    missed("october", "monthly", "2026-10-16"),
+  ]);
+  data.projection.data_quality.balance_ages = [
+    { account: "Demo card", as_of: null, age_days: null, known: false },
+  ];
+  const read = vi.spyOn(http, "api").mockResolvedValue(data);
+  onTestFinished(() => { read.mockRestore(); });
+
+  render(<AskBelow starters={null} />);
+  const cards = await screen.findByRole("region", { name: "What I noticed" });
+  expect(cards.textContent).toContain("Demo card");
+  expect(cards.textContent).toContain("2 unread");
+  expect(screen.queryByRole("region", { name: "Get started" })).toBeNull();
+});
 
 it("groups unread occurrences before limiting tiles and keeps actions tied to their original alerts", () => {
   const november = missed("november", "monthly", "2026-11-16");

@@ -14,7 +14,14 @@ from pydantic_ai.models.function import FunctionModel
 from arno.agent.builder import build_agent
 from arno.agent.deps import AgentDeps
 from arno.importers.checks import OPENING_MISSING
-from arno.importers.extract import ExtractedAccount, ExtractedRow, ExtractedStatement, names_account
+from arno.importers.extract import (
+    ExtractedAccount,
+    ExtractedRow,
+    ExtractedStatement,
+    finalize_extracted,
+    names_account,
+)
+from arno.importers.pipeline import set_manual_opening
 from arno.importers.statements import inspect_import, prepare_import, submit_import
 from arno.ledger.accounts import create_account
 from arno.tools import sandbox as sandbox_tools
@@ -217,6 +224,24 @@ async def test_submit_import_runs_script_and_returns_errors_to_agent(ledger, mon
     assert ok_res["card"] == {"card": "import", "import_id": import_id}
     assert seen == ["ERR", "BAD", "GOOD"]
     assert await ledger.fetchval("SELECT count(*) FROM statement_lines") == 3
+    first = await ledger.fetchrow(
+        "SELECT id FROM statement_lines WHERE import_id = $1 LIMIT 1", import_id
+    )
+    await ledger.execute(
+        "UPDATE statement_lines SET match_state = 'ignored' WHERE id = $1", first["id"]
+    )
+    for result in (
+        await inspect_import(ledger, import_id, sandbox_url="http://sandbox:8001"),
+        await submit_import(ledger, import_id, script="GOOD", sandbox_url="http://sandbox:8001"),
+    ):
+        assert result["status"] == "review"
+        assert result["card"] == {"card": "import", "import_id": import_id}
+    await finalize_extracted(ledger, import_id, good)
+    assert (
+        await ledger.fetchval("SELECT match_state FROM statement_lines WHERE id = $1", first["id"])
+        == "ignored"
+    )
+    assert seen == ["ERR", "BAD", "GOOD"]
 
 
 async def test_submit_vision_missing_opening_parks_and_non_statement_ends(ledger):
@@ -238,8 +263,28 @@ async def test_submit_vision_missing_opening_parks_and_non_statement_ends(ledger
     assert res["reason"] == OPENING_MISSING
     assert res["card"] == {"card": "import", "import_id": import_id}
     assert await ledger.fetchval("SELECT count(*) FROM statement_lines") == 1
+    assert (await inspect_import(ledger, import_id, sandbox_url="http://sandbox:8001"))[
+        "status"
+    ] == "needs_input"
+    assert (
+        await submit_import(ledger, import_id, statement=stmt, sandbox_url="http://sandbox:8001")
+    )["status"] == "needs_input"
+    line_id = await ledger.fetchval(
+        "SELECT id FROM statement_lines WHERE import_id = $1", import_id
+    )
+    await set_manual_opening(ledger, import_id=import_id, opening_paise=100_000)
+    await finalize_extracted(ledger, import_id, stmt)
+    assert (
+        await ledger.fetchval("SELECT id FROM statement_lines WHERE import_id = $1", import_id)
+        == line_id
+    )
+    assert (await ledger.fetchval("SELECT review FROM imports WHERE id = $1", import_id))[
+        "manual_opening_paise"
+    ] == -100_000
 
-    att_other = await helpers.attachment(ledger, PNG, name="slip.png", content_type="image/png")
+    att_other = await helpers.attachment(
+        ledger, PNG + b"other", name="slip.png", content_type="image/png"
+    )
     other_id = (await create_import(ledger, attachment_id=att_other))["id"]
     non_stmt = await submit_import(
         ledger,
@@ -250,6 +295,29 @@ async def test_submit_vision_missing_opening_parks_and_non_statement_ends(ledger
     assert non_stmt["ok"] is True
     assert non_stmt["status"] == "not_a_statement"
     assert "card" not in non_stmt
+
+
+async def test_empty_statement_in_review_is_not_extracted_again(ledger, monkeypatch):
+    account = await helpers.bank(ledger)
+    import_id = await helpers.upload(ledger, sbi_csv(), account_id=account["id"])
+    stmt = ExtractedStatement(
+        opening=100_000,
+        closing=100_000,
+        period_start="2026-04-01",
+        period_end="2026-04-30",
+        empty_statement=True,
+    )
+    result = await submit_import(
+        ledger, import_id, statement=stmt, sandbox_url="http://sandbox:8001"
+    )
+    assert result["status"] == "review"
+    seen = _sandbox(monkeypatch, lambda code: {})
+    result = await submit_import(
+        ledger, import_id, script="again", sandbox_url="http://sandbox:8001"
+    )
+    assert result["status"] == "review"
+    assert result["card"] == {"card": "import", "import_id": import_id}
+    assert not seen
 
 
 async def test_submit_import_missing_account_returns_error_then_accepts_account_id(ledger):
@@ -326,6 +394,14 @@ async def test_main_agent_drives_import_statement_tool(ledger, monkeypatch):
             return ModelResponse(parts=[ToolCallPart("import_statement", {"import_id": import_id})])
         if len(returns) == 1:
             assert "# Statement" in str(returns[0].content)
+            if not any(
+                isinstance(part, ToolReturnPart) and part.tool_name == "run_python"
+                for message in messages
+                for part in message.parts
+            ):
+                return ModelResponse(
+                    parts=[ToolCallPart("run_python", {"import_id": import_id, "code": "EXPLORE"})]
+                )
             return ModelResponse(
                 parts=[ToolCallPart("import_statement", {"import_id": import_id, "script": "GOOD"})]
             )
@@ -338,7 +414,7 @@ async def test_main_agent_drives_import_statement_tool(ledger, monkeypatch):
     )
 
     assert await ledger.fetchval("SELECT status FROM imports WHERE id = $1", import_id) == "review"
-    assert len(seen) == 2
+    assert "EXPLORE" in seen
 
 
 def test_a_line_names_an_account_by_its_name_or_last_four_but_not_a_bank_code_alone():

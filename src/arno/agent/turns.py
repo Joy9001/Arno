@@ -26,6 +26,7 @@ from arno.agent import capabilities as caps
 from arno.agent.deps import AgentDeps
 from arno.agent.history import save_records, without_empty_responses
 from arno.agent.models import opencode_session
+from arno.agent.usage import COST_STOP_ERRORS, DailyBudgetExceeded
 from arno.db.conn import _json_default, connect
 
 logger = logging.getLogger("arno.chat")
@@ -491,6 +492,23 @@ class TurnManager:
                         }
                     )
                 )
+        except COST_STOP_ERRORS as exc:
+            note = (
+                str(exc)
+                if isinstance(exc, DailyBudgetExceeded)
+                else "This reply reached its model request limit. Ask me to continue with one item "
+                "at a time. For statements, open Activity → Imports to review saved progress "
+                "or select Continue in chat on an unfinished statement."
+            )
+            if not turn.saved:
+                await self._save_failed(turn, captured, note=note)
+            await turn.push(_event_chunk({"type": "data-ending", "data": {"note": note}}))
+            await turn.push(
+                _event_chunk(
+                    {"type": "finish", "messageMetadata": {"custom": {"runStatus": "error"}}}
+                )
+            )
+            await turn.push("data: [DONE]\n\n")
         except asyncio.CancelledError:
             if not turn.saved:
                 await self._save_failed(

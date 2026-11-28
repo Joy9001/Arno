@@ -184,26 +184,29 @@ async def project(
 
 
 async def run_python(
-    ctx: RunContext[AgentDeps], code: str, attachment_ids: list[str] | None = None
+    ctx: RunContext[AgentDeps],
+    code: str,
+    attachment_ids: list[str] | None = None,
+    import_id: str | None = None,
 ) -> dict[str, Any]:
     """Run Python in an isolated sandbox for modelling the ledger cannot do: amortization, compound
     growth, tax or what-if arithmetic, and reading an uploaded file. It has no database, no
     network, and no clock; read the data first with run_query and paste what you need into the
     script. Print what you want to see; write a JSON-serializable result to result.json to get it
     back as result_json. For a scenario comparison, result_json.scenarios can contain computed
-    rows with label, tenure_months, prepayment_paise, monthly_paise, interest_paise, and
-    total_paise. attachment_ids lists uploaded files (att_...) to place in the script's
-    working directory under their own filenames. Any figure you state must come from the output."""
-    try:
-        async with connect() as conn:
-            return await sandbox_tools.run_python(
-                conn,
-                code=code,
-                attachment_ids=attachment_ids or [],
-                sandbox_url=get_settings().sandbox_url,
-            )
-    except sandbox_tools.SandboxInputError as exc:
-        raise ModelRetry(str(exc)) from exc
+    rows with label, tenure_months, prepayment_paise, monthly_paise, interest_paise,
+    and total_paise.
+    For a statement, pass the same import_id (imp_...) you used with import_statement. For other
+    uploads, use their exact attachment_ids (att_...). Files arrive under their own filenames.
+    Any figure you state must come from the output."""
+    async with connect() as conn:
+        return await sandbox_tools.run_python(
+            conn,
+            code=code,
+            attachment_ids=attachment_ids or [],
+            import_id=import_id,
+            sandbox_url=get_settings().sandbox_url,
+        )
 
 
 def build_read_toolset() -> FunctionToolset[AgentDeps]:
@@ -398,10 +401,10 @@ async def import_statement(
     Call with only `import_id` first to inspect:
     - If locked, returns `needs_password` with an Unlock card in your reply (never ask for a
       password in chat).
-    - If `ready_script`, use `run_python` with `attachment_id` to inspect the file and write a
-      Python script that writes `result.json`. For OCR, start both scripts with the returned
+    - If `ready_script`, use `run_python(import_id=...)` with this same ID to inspect the file
+      and write an extraction script. For OCR, start both scripts with the returned
       `reader_code` and call `read_scan()` for the full statement as Markdown, which can include
-      HTML tables. Pass only this statement's attachment ID. The `result.json` shape is
+      HTML tables. The extraction script must write `result.json` with this shape:
       `{is_statement, account: {name, institution, account_number}, opening, closing, period_start,
       period_end, rows: [{date, description, debit, credit, balance, upi_ref, counterparty}],
       empty_statement}` (amounts in integer paise, ISO dates, ledger sign: card debt is negative).

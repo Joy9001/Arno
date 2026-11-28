@@ -64,16 +64,16 @@ function CardData({ data }: { data: Record<string, unknown> }) {
       part.data.card === "import" &&
       "import_id" in part.data &&
       part.data.import_id === importId;
-    // The panel fetches current state, so old references to this import would show the same form.
+    // Keep the first reference in this reply so another tool result cannot remount its form.
     const latest = thread.messages.findLast((entry) =>
       entry.parts.some(matchesImport),
     );
     if (latest?.id !== message.id) return false;
-    const last = message.parts.findLastIndex(matchesImport);
-    const lastPart = message.parts[last];
+    const first = message.parts.findIndex(matchesImport);
+    const firstPart = message.parts[first];
     return index === null
-      ? lastPart?.type === "data" && lastPart.data === data
-      : index === last;
+      ? firstPart?.type === "data" && firstPart.data === data
+      : index === first;
   });
   const projection =
     card === "projection" ? parseProjectionReceipt(data) : null;

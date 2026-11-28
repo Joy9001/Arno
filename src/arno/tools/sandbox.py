@@ -14,10 +14,6 @@ OUTPUT_CAP = 20_000
 TIMEOUT_SECONDS = 90
 
 
-class SandboxInputError(ValueError):
-    """A message the model can act on, such as an attachment ID that does not exist."""
-
-
 def _safe_name(filename: str | None, attachment_id: str, taken: set[str]) -> str:
     name = re.sub(r"[\\/]", "_", (filename or "").strip())
     if not name or name in {".", "..", "script.py"} or name in taken:
@@ -35,9 +31,20 @@ async def run_python(
     code: str,
     attachment_ids: list[str],
     sandbox_url: str,
+    import_id: str | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict[str, Any]:
     """Execute `code` in the sandbox; each attachment lands in its working directory by filename."""
+    if import_id is not None:
+        statement_attachment = await conn.fetchval(
+            "SELECT attachment_id FROM imports WHERE id = $1", import_id
+        )
+        if statement_attachment is None:
+            return _failure(
+                f"No statement file is available for import {import_id!r}. Use the import ID "
+                "from the statement upload."
+            )
+        attachment_ids = [*attachment_ids, str(statement_attachment)]
     files: dict[str, str] = {}
     for attachment_id in attachment_ids:
         row = await conn.fetchrow(
@@ -45,7 +52,10 @@ async def run_python(
             attachment_id,
         )
         if row is None:
-            raise SandboxInputError(f"No attachment {attachment_id!r} is available")
+            return _failure(
+                f"No attachment {attachment_id!r} is available. Use the exact attachment ID "
+                "from the upload. For a statement, pass its import_id with no attachment_ids."
+            )
         name = _safe_name(row["filename"], attachment_id, set(files))
         files[name] = base64.b64encode(bytes(row["data"])).decode("ascii")
     try:
@@ -67,4 +77,4 @@ async def run_python(
     }
 
 
-__all__ = ["SandboxInputError", "run_python"]
+__all__ = ["run_python"]

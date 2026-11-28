@@ -204,11 +204,11 @@ async def _set_status(
         assignments.append(f"{key} = ${len(params) + 1}")
         params.append(value)
     params.append(import_id)
-    # A rejected import is the user's decision. An extraction that is still running must not move it
-    # back to parsing or review with a late write.
+    # A late extraction must not replace a staged import or reverse the user's decision.
     await conn.execute(
         f"UPDATE imports SET {', '.join(assignments)} "  # noqa: S608 - fixed keys
-        f"WHERE id = ${len(params)} AND status NOT IN ('rejected', 'committed')",
+        f"WHERE id = ${len(params)} AND status NOT IN ('rejected', 'committed', 'review') "
+        "AND NOT (status = 'needs_input' AND check_status IS NOT NULL)",
         *params,
     )
 
@@ -226,8 +226,7 @@ async def _finalize(
 ) -> bool:
     """Write the reviewed rows and move the import to `status`.
 
-    Returns False when the import was rejected (or committed) while extraction was still
-    working: the user's decision stands and the rows are not written.
+    Returns False when the import was staged, rejected, or committed while extraction was running.
     """
     async with conn.transaction():
         finalized = await conn.fetchval(
@@ -237,7 +236,8 @@ async def _finalize(
                 opening_balance_paise = $4, closing_balance_paise = $5,
                 check_result = $6::jsonb - 'status', check_status = $6::jsonb ->> 'status',
                 institution = $7, status = $9, reason = $10, progress = NULL
-            WHERE id = $8 AND status NOT IN ('rejected', 'committed')
+            WHERE id = $8 AND status NOT IN ('rejected', 'committed', 'review')
+              AND NOT (status = 'needs_input' AND check_status IS NOT NULL)
             RETURNING id
             """,
             account["id"],
