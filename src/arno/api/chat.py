@@ -323,9 +323,9 @@ async def post_chat(
     if not text.strip():
         image_noun = "image" if len(photo_refs) == 1 else "images"
         if statement_refs and photo_refs:
-            text = f"I attached a statement and {'an image' if len(photo_refs) == 1 else 'images'}."
+            text = f"I attached a file and {'an image' if len(photo_refs) == 1 else 'images'}."
         elif statement_refs:
-            text = "I attached a statement."
+            text = "I attached a file."
         elif photo_refs:
             text = f"See the attached {image_noun}."
 

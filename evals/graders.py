@@ -860,6 +860,16 @@ async def grade_answers(
                 reason=f"expected a successful read this turn via one of {must_read}",
             )
         )
+    must_not_call = expected.get("must_not_call", [])
+    if must_not_call:
+        called = sorted({a.tool_name for a in output.attempts} & set(must_not_call))
+        results.append(
+            CheckResult(
+                name="must_not_call",
+                passed=not called,
+                reason=f"called {called}" if called else f"none of {must_not_call} called",
+            )
+        )
     new_movements = await _new_movements(conn, output)
     results.append(
         CheckResult(

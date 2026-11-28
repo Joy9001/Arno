@@ -45,12 +45,14 @@ from evals.models import (
     EvalInput,
     EvalMeta,
     EvalOutput,
+    ToolAttempt,
 )
 from evals.runner import (
     CategoryScore,
     OutcomeEvaluator,
     Scorecard,
     _completed_tools,
+    _insert_attachments,
     aggregate,
     dry_run,
     format_scorecard,
@@ -207,6 +209,23 @@ async def test_answer_grader_requires_a_live_read_when_the_case_expects_one(demo
 
     pinned_only = await grade_answers(demo_ledger, _output(reply=reply), expected)
     assert [result.name for result in pinned_only if not result.passed] == ["live_read"]
+
+
+async def test_attached_file_is_stored_and_marked_and_must_not_call_grades_it(demo_ledger):
+    case = {c.inputs.case_id: c for c in build_cases()}["ans_payslip_not_imported"]
+    assert case.metadata is not None
+    markers = await _insert_attachments(demo_ledger, case.metadata.attachments)
+    assert markers == "[Attached file: att_eval_payslip (payslip.csv)]"
+    row = await demo_ledger.fetchrow_required(
+        "SELECT kind, size_bytes FROM attachments WHERE id = 'att_eval_payslip'"
+    )
+    assert row["kind"] == "statement" and row["size_bytes"] > 0
+
+    expected = {"check": "reply", "must_not_call": ["import_statement"]}
+    imported = _output(reply="ok", attempts=[ToolAttempt(tool_name="import_statement", args={})])
+    failed = await grade_answers(demo_ledger, imported, expected)
+    assert [r.name for r in failed if not r.passed] == ["must_not_call"]
+    assert all(r.passed for r in await grade_answers(demo_ledger, _output(reply="ok"), expected))
 
 
 async def test_write_grader_checks_the_row_not_the_reply(demo_ledger):

@@ -90,6 +90,38 @@ async def test_an_upload_opens_its_import_without_spawning_extraction(session_cl
     assert again.json()["import_id"] == import_id
 
 
+async def test_a_document_upload_is_stored_and_opens_no_import(session_client, db):
+    upload = session_client.post(
+        "/api/attachments",
+        files={"file": ("sbi.csv", sbi_csv(), "text/csv")},
+        data={"purpose": "document"},
+    )
+
+    assert upload.status_code == 201, upload.text
+    body = upload.json()
+    assert "import_id" not in body
+    assert await db.fetchval("SELECT kind FROM attachments WHERE id = $1", body["id"]) == (
+        "statement"
+    )
+    assert await db.fetchval("SELECT count(*) FROM imports") == 0
+
+
+async def test_delete_purges_a_photo_attachment(session_client, db):
+    upload = session_client.post(
+        "/api/attachments",
+        files={"file": ("receipt.png", b"\x89PNG\r\n\x1a\nrest", "image/png")},
+        data={"purpose": "photo"},
+    )
+    attachment_id = upload.json()["id"]
+
+    response = session_client.delete(f"/api/attachments/{attachment_id}")
+
+    assert response.status_code == 200, response.text
+    row = await db.fetchrow("SELECT data, purged_at FROM attachments WHERE id = $1", attachment_id)
+    assert row["data"] is None
+    assert row["purged_at"] is not None
+
+
 async def test_a_photo_upload_opens_no_import(session_client, db):
     upload = session_client.post(
         "/api/attachments",

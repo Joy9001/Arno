@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from arno.db.conn import Connection
 from arno.importers.extract import ExtractedStatement, assess, finalize_extracted, retryable_reason
-from arno.importers.pipeline import _set_status, import_payload
+from arno.importers.pipeline import _set_status, create_import, import_payload
 from arno.importers.readers import (
     MAX_DOC_PAGES,
     DocError,
@@ -103,6 +103,16 @@ async def prepare_import(conn: Connection, import_id: str) -> str:
     status = "needs_password" if locked else "parsing"
     await _set_status(conn, import_id, status)
     return status
+
+
+async def open_import(conn: Connection, attachment_id: str) -> dict[str, str]:
+    """Open the import for a stored file, or return the one already importing it."""
+    opened = await create_import(conn, attachment_id=attachment_id)
+    # A new import starts in `parsing`. One that moved on (or the same file imported before,
+    # under another attachment) keeps its state: re-preparing would reset a finished review.
+    if opened["attachment_id"] != attachment_id or opened["status"] != "parsing":
+        return {"import_id": opened["id"], "status": opened["status"]}
+    return {"import_id": opened["id"], "status": await prepare_import(conn, opened["id"])}
 
 
 async def unlock_import(conn: Connection, import_id: str, password: str) -> str:

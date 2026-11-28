@@ -1,7 +1,7 @@
 # The main agent drives every import through code checks
 
-**What it shows:** How a statement becomes ledger rows. An upload stores the file and opens an
-import record, while the user message shows only a compact file chip. The main agent inspects the
+**What it shows:** How a statement becomes ledger rows. An Imports-page upload opens an import
+record at once; a chat file opens one only when the agent calls `import_statement` on it. The user message shows only a compact file chip. The main agent inspects the
 file with `import_statement`: if locked, it returns an Unlock card in the assistant reply that
 auto-continues chat once unlocked; for digital PDFs, CSVs, and spreadsheets, it inspects and parses
 the file with `run_python` and submits a script; for photos and scanned PDFs, it reads the returned

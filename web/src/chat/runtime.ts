@@ -92,9 +92,9 @@ function attachmentPrompt(messages: ChatMessage[]): ChatMessage[] {
   if ((!hasStatement && photoCount === 0) || hasText) return messages;
   const text =
     hasStatement && photoCount > 0
-      ? `I attached a statement and ${photoCount === 1 ? "an image" : "images"}.`
+      ? `I attached a file and ${photoCount === 1 ? "an image" : "images"}.`
       : hasStatement
-        ? "I attached a statement."
+        ? "I attached a file."
         : photoCount === 1
           ? "See the attached image."
           : "See the attached images.";

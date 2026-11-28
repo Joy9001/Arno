@@ -272,20 +272,24 @@ calls this same service over REST.
 **Tier:** Always instant (staged into `imports` / `statement_lines`; ledger writes wait for your
 **Commit** on the review card).
 
-**Purpose:** Inspects an attached statement and submits extracted rows through the deterministic
+**Purpose:** Opens an import for an attached file the agent judges a statement, inspects it, and submits extracted rows through the deterministic
 checks (`importers/statements.py`).
 
 **Input:**
 
 ```python
 import_statement(
-    import_id: str,
+    import_id: str | None = None,
+    attachment_id: str | None = None,
     script: str | None = None,
     statement: ExtractedStatement | None = None,
 )
 ```
 
-**Output:** On inspect (`script` and `statement` omitted), `needs_password`, `ready_script`, or
+Pass `attachment_id` for a chat file with no import yet; it opens the import, or returns the
+file's existing one. Every later call passes the returned `import_id`. One of the two is required.
+
+**Output:** On inspect (`script` and `statement` omitted), `needs_password` (each carrying the `import_id`), `ready_script`, or
 `ready_vision` (rendered page images). On submit, `{"ok": false, "error": ...}` when a script or
 balance check fails, else `{"ok": true, "import_id", "status", "account", "period", "counts", ...}`.
 Submission and reopening a staged review return the same opening evidence and action fields.

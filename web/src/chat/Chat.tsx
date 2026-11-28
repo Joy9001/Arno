@@ -12,7 +12,6 @@ import {
   AssistantRuntimeProvider,
   AuiConfig,
   ComposerPrimitive,
-  CompositeAttachmentAdapter,
   Suggestions,
   Tools,
   useAui,
@@ -59,15 +58,9 @@ import {
   createThreadListAdapter,
   stopChatRun,
 } from "./runtime";
-import { photoAttachmentAdapter } from "./photo-attachment";
-import { statementAttachmentAdapter } from "./statement-attachment";
+import { chatAttachmentAdapter } from "./attachments";
 import { StreamCheckpoints, createThreadStreamStorage } from "./streams";
 import { CHAT_TOOLKIT } from "./tools";
-
-const attachmentAdapter = new CompositeAttachmentAdapter([
-  statementAttachmentAdapter,
-  photoAttachmentAdapter,
-]);
 
 const AUI_CONFIG = AuiConfig({
   suggestions: Suggestions(FIN_SUGGESTIONS),
@@ -460,7 +453,7 @@ function useArnoThreadRuntime({
   return useChatRuntime({
     transport,
     canResume: true,
-    adapters: { history, dictation, attachments: attachmentAdapter },
+    adapters: { history, dictation, attachments: chatAttachmentAdapter },
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
     // Stored replies arrive as separate messages (a turn the server started on
     // its own, then later ones); merging them folds every answer but the last

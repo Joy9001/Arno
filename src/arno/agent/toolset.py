@@ -26,7 +26,7 @@ from arno.importers.categorize import (
     prepare_categorize,
 )
 from arno.importers.extract import ExtractedStatement
-from arno.importers.statements import inspect_import, submit_import
+from arno.importers.statements import inspect_import, open_import, submit_import
 from arno.tools import projection as projection_tools
 from arno.tools import read as read_tools
 from arno.tools import sandbox as sandbox_tools
@@ -392,13 +392,19 @@ async def undo(ctx: RunContext[AgentDeps], undo_id: str | None = None) -> ToolRe
 
 async def import_statement(
     ctx: RunContext[AgentDeps],
-    import_id: str,
+    import_id: str | None = None,
     script: str | None = None,
     statement: ExtractedStatement | None = None,
     account_id: str | None = None,
     use_vision: bool = False,
+    attachment_id: str | None = None,
 ) -> ToolReturn:
     """Inspect an attached statement or submit extracted rows through the host checks.
+
+    A file attached in chat has no import yet. Only once you have judged it a bank, card, or
+    wallet statement, call `import_statement(attachment_id=...)`: that opens its import and
+    inspects it, and the result's `import_id` is the ID for every later call. Never import a
+    bill, payslip, receipt, or other document.
 
     Call with only `import_id` first to inspect:
     - If locked, returns `needs_password` with an Unlock card in your reply (never ask for a
@@ -427,6 +433,12 @@ async def import_statement(
     sandbox_url = get_settings().sandbox_url
     try:
         async with connect() as conn:
+            if import_id is None:
+                if attachment_id is None:
+                    raise ValueError(
+                        "Pass the import_id, or the attachment_id of an attached file."
+                    )
+                import_id = (await open_import(conn, attachment_id))["import_id"]
             if script is None and statement is None:
                 payload = await inspect_import(
                     conn, import_id, sandbox_url=sandbox_url, use_vision=use_vision
@@ -442,6 +454,7 @@ async def import_statement(
                 )
     except ValueError as exc:
         raise ModelRetry(str(exc)) from exc
+    payload.setdefault("import_id", import_id)  # an import opened from an attachment_id
     card = payload.pop("card", None)
     images = payload.pop("_images", None)
     content = (

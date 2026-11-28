@@ -113,7 +113,7 @@ movement's sign is one minus its reversal children's, and a pair is cancelled wh
 
 - The chat body is what `web/src/chat/runtime.ts` sends: `{id, trigger, messageId, messages}`, with
   the last message's parts carrying `text` and `data-statement` refs. An attachment is uploaded to
-  `POST /api/attachments` with `purpose=statement` first, and the part carries only the id.
+  `POST /api/attachments` with `purpose=document` first, which opens no import, and the part carries only the attachment ref.
 - A confirm card is answered with an assistant message whose part has `state:
   "approval-responded"` and `approval: {id, approved}`, which is what the AI SDK sends. The driver
   remembers the card's tool name and input from the turn that offered it, so `approve` needs only

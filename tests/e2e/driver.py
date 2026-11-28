@@ -214,18 +214,21 @@ class Driver:
 
     # -- attachments and chat --
 
-    def upload(self, name: str, data: bytes, content_type: str) -> dict[str, Any]:
+    def upload(
+        self, name: str, data: bytes, content_type: str, purpose: str = "statement"
+    ) -> dict[str, Any]:
         return self.post(
             "/api/attachments",
             files={"file": (name, data, content_type)},
-            data={"purpose": "statement"},
+            data={"purpose": purpose},
         )
 
     def upload_file(self, path: Path) -> dict[str, Any]:
         import mimetypes
 
         content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        return self.upload(path.name, path.read_bytes(), content_type)
+        # The composer attaches a file without opening an import; the agent opens it if needed.
+        return self.upload(path.name, path.read_bytes(), content_type, "document")
 
     def chat(self, thread_id: str, text: str = "", *, files: Iterable[Path] = ()) -> dict:
         """One user turn, exactly as the composer sends it."""

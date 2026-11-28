@@ -6,13 +6,16 @@ import io
 import zipfile
 from datetime import date
 from pathlib import Path
+from typing import cast
 
 import pytest
+from pydantic_ai import ModelRetry
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
 
 from arno.agent.builder import build_agent
 from arno.agent.deps import AgentDeps
+from arno.agent.toolset import import_statement
 from arno.importers.checks import OPENING_MISSING
 from arno.importers.extract import (
     ExtractedAccount,
@@ -22,7 +25,7 @@ from arno.importers.extract import (
     names_account,
 )
 from arno.importers.pipeline import set_manual_opening
-from arno.importers.statements import inspect_import, prepare_import, submit_import
+from arno.importers.statements import inspect_import, open_import, prepare_import, submit_import
 from arno.ledger.accounts import create_account
 from arno.tools import sandbox as sandbox_tools
 from tests.fixtures import import_helpers as helpers
@@ -326,6 +329,32 @@ async def test_agent_can_recheck_an_unconfirmed_opening_without_reextracting(led
     assert result["opening_source"] == "manual"
     assert result["opening_evidenced"] is True
     assert result["opening_required"] is False
+
+
+async def test_open_import_opens_once_and_never_resets_a_review(ledger):
+    attachment_id = await helpers.attachment(ledger, sbi_csv())
+
+    first = await open_import(ledger, attachment_id)
+    assert first["status"] in {"parsing", "needs_password"}
+    assert (await open_import(ledger, attachment_id))["import_id"] == first["import_id"]
+    assert await ledger.fetchval("SELECT count(*) FROM imports") == 1
+
+    await ledger.execute("UPDATE imports SET status = 'review' WHERE id = $1", first["import_id"])
+    again = await open_import(ledger, attachment_id)
+    assert (again["import_id"], again["status"]) == (first["import_id"], "review")
+    assert await ledger.fetchval("SELECT status FROM imports") == "review"
+
+
+async def test_import_statement_opens_an_import_from_an_attachment_id(ledger):
+    attachment_id = await helpers.attachment(ledger, sbi_csv())
+
+    result = await import_statement(None, attachment_id=attachment_id)  # pyrefly: ignore
+
+    opened = await ledger.fetchval("SELECT id FROM imports WHERE attachment_id = $1", attachment_id)
+    assert cast(dict, result.return_value)["import_id"] == opened
+
+    with pytest.raises(ModelRetry):
+        await import_statement(None)  # pyrefly: ignore
 
 
 async def test_empty_statement_in_review_is_not_extracted_again(ledger, monkeypatch):

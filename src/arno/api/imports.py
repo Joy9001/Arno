@@ -21,14 +21,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from arno.api.deps import Database, current_session
 from arno.importers.commit import commit_import, reject_import, undo_import
 from arno.importers.pipeline import (
-    create_import,
     import_list_item,
     import_payload,
     list_imports,
     set_manual_opening,
 )
 from arno.importers.readers import DocError, image_media_type, sniff
-from arno.importers.statements import prepare_import, unlock_import
+from arno.importers.statements import open_import, prepare_import, unlock_import
 from arno.ledger.audit import new_id
 from arno.ledger.errors import ConflictLedgerError, InvalidLedgerError
 
@@ -94,7 +93,9 @@ async def upload_attachment(
         kind = "photo"
         stored_kind = "photo"
         content_type = media_type
-    elif selected == "statement":
+    elif selected in ("statement", "document"):
+        # A chat document is stored like a statement file but opens no import: the agent reads
+        # it first and imports it only if it is a statement (`import_statement(attachment_id)`).
         try:
             kind = sniff(data)
         except DocError as exc:
@@ -129,12 +130,7 @@ async def upload_attachment(
     payload["detected_kind"] = kind
     payload["created_at"] = row["created_at"].isoformat()
     if selected == "statement":
-        opened = await create_import(conn, attachment_id=attachment_id)
-        payload["import_id"] = opened["id"]
-        if opened["attachment_id"] == attachment_id:
-            payload["status"] = await prepare_import(conn, opened["id"])
-        else:
-            payload["status"] = opened["status"]
+        payload.update(await open_import(conn, attachment_id))
     return payload
 
 
@@ -144,7 +140,8 @@ async def delete_attachment(attachment_id: str, conn: Database) -> dict[str, Any
     row = await conn.fetchrow("SELECT id, kind FROM attachments WHERE id = $1", attachment_id)
     if row is None:
         raise HTTPException(status_code=404, detail="No such attachment")
-    if row["kind"] != "statement":
+    # A statement imported from a chat image is stored as a photo.
+    if row["kind"] not in ("statement", "photo"):
         raise HTTPException(status_code=409, detail="Only a statement file can be deleted here")
     await conn.execute(
         "UPDATE attachments SET data = NULL, purged_at = now() WHERE id = $1",

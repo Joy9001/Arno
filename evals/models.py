@@ -46,6 +46,8 @@ class EvalMeta(BaseModel):
     expected: dict[str, Any] = Field(default_factory=dict)
     long_thread: LongThreadSpec | None = None
     unknown_balance: bool = False
+    # Files attached to the first turn: {id, filename, content}.
+    attachments: list[dict[str, str]] = Field(default_factory=list)
 
 
 class ToolAttempt(BaseModel):

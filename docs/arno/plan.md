@@ -68,10 +68,12 @@ daily capture missed.
    through accounts, income, obligations, goals, and the floor.
 2. **Voice notes:** Push-to-talk audio sent through speech-to-text into the chat path.
 3. **Photos:** Receipts, UPI payment screenshots, bank-app transaction lists, bills, or charts
-   attach directly to chat turns for the main agent to read natively. On Android, the installed PWA
+   attach directly to chat turns for the main agent to read natively. A statement page photo can
+   still be imported. On Android, the installed PWA
    acts as a share target.
 4. **Statement imports:** PDF, spreadsheet, or text statements (including password-protected files)
-   uploaded to the import card, which reconciles rows against the ledger and commits only after user
+   uploaded on the Imports page, or attached in chat and imported only when the agent judges the
+   file a statement. The import card reconciles rows against the ledger and commits only after user
    review. Each upload extracts itself with a sandbox script or, for scans, vision
    ([`specs/import.md`](specs/import.md#extraction)).
 

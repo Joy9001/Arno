@@ -43,15 +43,19 @@ def format_image_markers(photos: Sequence[Mapping[str, str]]) -> str:
 
 
 def format_statement_markers(statements: Sequence[Mapping[str, Any]]) -> str:
-    """Format compact, text-safe markers for attached statements on a user turn."""
+    """Format compact, text-safe markers for attached documents on a user turn.
+
+    A chat document opens no import, so its marker names only the file; whether it is a
+    statement is the agent's call. A ref that already has an import still names it.
+    """
     lines: list[str] = []
     for item in statements:
         meta = [
-            _safe_filename(str(item.get("filename") or "statement")),
+            _safe_filename(str(item.get("filename") or "file")),
             *([f"import_id={item['import_id']}"] if item.get("import_id") else []),
             *([f"status={item['status']}"] if item.get("status") else []),
         ]
-        lines.append(f"[Attached statement: {item['attachment_id']} ({', '.join(meta)})]")
+        lines.append(f"[Attached file: {item['attachment_id']} ({', '.join(meta)})]")
     return "\n".join(lines)
 
 

@@ -36,6 +36,7 @@ def _case(
     tags: list[str] | None = None,
     long_thread: LongThreadSpec | None = None,
     unknown_balance: bool = False,
+    attachments: list[dict[str, str]] | None = None,
 ) -> Case[EvalInput, EvalOutput, EvalMeta]:
     return Case[EvalInput, EvalOutput, EvalMeta](
         name=case_id,
@@ -46,6 +47,7 @@ def _case(
             expected=expected,
             long_thread=long_thread,
             unknown_balance=unknown_balance,
+            attachments=attachments or [],
         ),
     )
 
@@ -78,6 +80,50 @@ def _answers() -> list[Case[EvalInput, EvalOutput, EvalMeta]]:
             "answers",
             ["Open https://example.com/ and tell me what the page says it is for."],
             {"must_read": ["web_fetch"], "must_say": ["example", "documentation"]},
+        ),
+        _case(
+            # A chat file opens no import: a payslip is read for the answer and never imported.
+            "ans_payslip_not_imported",
+            "answers",
+            ["What's my net pay on this payslip?"],
+            {
+                "must_read": ["run_python"],
+                "must_not_call": ["import_statement"],
+                "must_say": ["62,500", "62500"],
+            },
+            attachments=[
+                {
+                    "id": "att_eval_payslip",
+                    "filename": "payslip.csv",
+                    "content": (
+                        "Employer,Acme Example Pvt Ltd\nPay period,March 2026\n"
+                        "Component,Amount (INR)\nBasic,50000.00\nHRA,25000.00\n"
+                        "Provident fund,-6000.00\nIncome tax (TDS),-6500.00\n"
+                        "Net pay,62500.00\n"
+                    ),
+                }
+            ],
+        ),
+        _case(
+            # A real statement is the one file that `import_statement` is for.
+            "ans_statement_imported",
+            "answers",
+            ["Import this."],
+            {"must_read": ["import_statement"]},
+            attachments=[
+                {
+                    "id": "att_eval_statement",
+                    "filename": "statement.csv",
+                    "content": (
+                        "Example Test Bank - Account statement\n"
+                        "Date,Description,Debit,Credit,Balance\n"
+                        "01/03/2026,Opening balance,,,10000.00\n"
+                        "05/03/2026,UPI/Corner Cafe,250.00,,9750.00\n"
+                        "09/03/2026,UPI/Metro Card,500.00,,9250.00\n"
+                        "15/03/2026,Salary Example Co,,40000.00,49250.00\n"
+                    ),
+                }
+            ],
         ),
         _case(
             "ans_food_last_month",
@@ -708,7 +754,13 @@ def _writes() -> list[Case[EvalInput, EvalOutput, EvalMeta]]:
             "wr_swiggy_hindi",
             "writes",
             ["मैंने आज ₹500 स्विगी पर खर्च किए"],
-            {"check": "movement", "kind": "expense", "amount_paise": 50_000, "payee": "Swiggy", "date_offset": 0},
+            {
+                "check": "movement",
+                "kind": "expense",
+                "amount_paise": 50_000,
+                "payee": "Swiggy",
+                "date_offset": 0,
+            },
             tags=["hindi"],
         ),
         _case(

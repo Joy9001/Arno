@@ -48,7 +48,7 @@ The following table describes the interactive agent views.
 
 | View | Layout and content | Primary actions |
 |---|---|---|
-| **Ask** | Orb hero, greeting, composer (text, photo upload, voice recording, statement attachment), starting questions, and cards for cash on hand, forecast readiness, and unread notifications; replaced by a guided first-run checklist and statement drop zone until the ledger has data | Ask a question, attach a receipt or statement, record voice, or open a noticed item |
+| **Ask** | Orb hero, greeting, composer (text, photo upload, voice recording, file attachment), starting questions, and cards for cash on hand, forecast readiness, and unread notifications; replaced by a guided first-run checklist and statement drop zone until the ledger has data | Ask a question, attach a receipt or statement, record voice, or open a noticed item |
 | **Chats** | Thread list and conversation, with widgets backed by tool results, inline citations, and reply flagging | Send messages, stop streaming, inspect source previews, review proposed writes, and undo completed writes |
 | **Flow** | Zoomable, pannable graph of the prompt, tool activity, and visual results from the same conversation | Inspect the work behind a reply and open the reply in **Chat** |
 | **Affordability lab** | Projection verdict, floor-probability gauge, and P10–P90 range, shared by **Chats** and **Money → Timeline** | Adjust purchase price, date, financing, or the cut to reducible spending. Compare results from `/api/projection` |
@@ -104,8 +104,8 @@ its stream. A new conversation gets its server id from `POST /api/threads` befor
 photo, or voice note.
 
 Widgets read native assistant message parts. Source previews show web titles, snippets, and links
-or the exact movement date, payee, and amount from a ledger result. An attached statement opens
-the same review controls used in **Activity → Imports**, including the password field for an
+or the exact movement date, payee, and amount from a ledger result. A file attached in chat opens an import only when the agent judges it a
+statement; that import shows the same review controls used in **Activity → Imports**, including the password field for an
 encrypted file. See [Statement extraction](import.md#extraction).
 
 ## Responsive and state rules

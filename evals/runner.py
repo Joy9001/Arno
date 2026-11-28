@@ -10,6 +10,7 @@ graders read the database after the task and before the lifecycle drops it.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import statistics
 import time
@@ -42,6 +43,7 @@ from pydantic_evals.reporting import EvaluationReport, ReportCase
 
 from arno.agent.builder import build_agent
 from arno.agent.deps import AgentDeps
+from arno.agent.images import format_statement_markers
 from arno.agent.history import (
     create_thread,
     load_history,
@@ -154,6 +156,27 @@ def _seed_long_thread(spec: Any) -> list[ModelMessage]:
     return messages
 
 
+async def _insert_attachments(conn: Any, attachments: list[dict[str, str]]) -> str:
+    """Store a case's files as chat attachments and return their first-turn markers."""
+    for item in attachments:
+        data = item["content"].encode()
+        await conn.fetchrow(
+            """
+            INSERT INTO attachments (id, kind, filename, content_type, size_bytes, sha256, data)
+            VALUES ($1, 'statement', $2, 'text/csv', $3, $4, $5)
+            RETURNING id
+            """,
+            item["id"],
+            item["filename"],
+            len(data),
+            hashlib.sha256(data).hexdigest(),
+            data,
+        )
+    return format_statement_markers(
+        [{"attachment_id": i["id"], "filename": i["filename"]} for i in attachments]
+    )
+
+
 async def run_turn(
     inp: EvalInput,
     *,
@@ -220,7 +243,10 @@ async def _run_turn(
         if meta.long_thread is not None:
             history = [*history, *_seed_long_thread(meta.long_thread)]
 
+        markers = await _insert_attachments(conn, meta.attachments)
         for text in inp.messages:
+            text = f"{text}\n\n{markers}" if markers else text
+            markers = ""
             message_id = f"eval_{uuid.uuid4().hex}"
             run_id = f"run_{uuid.uuid4().hex}"
             user_row = await record_user_message(

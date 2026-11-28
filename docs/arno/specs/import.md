@@ -36,7 +36,12 @@ Every statement is read directly each time; Arno saves no parser. Extraction ret
 | `empty_statement` | `true` when the statement says it had no transactions |
 
 The main agent drives extraction inside the chat turn through `import_statement`
-(`src/arno/importers/statements.py`):
+(`src/arno/importers/statements.py`). A chat file arrives as a `[Attached file: att_… (name.pdf)]`
+marker with no import. The agent reads it with `run_python(attachment_ids=[...])`, and calls
+`import_statement(attachment_id=...)` only for a statement. That opens the import, or returns the
+file's existing one, and every later call uses the returned `import_id`. A bill, payslip, invoice,
+or other document is never imported. A password-locked PDF counts as a statement, and the Unlock
+card asks for the password.
 
 | Path | Files | How it reads |
 |---|---|---|
@@ -75,10 +80,14 @@ follow ([diagram notes](../diagrams/sd-import-pipeline.md))._
 
 Readers, checks, and commits are deterministic code. Each import moves through these stages:
 
-1. **Open:** `POST /api/attachments` stores the file and calls `create_import()`, which creates
-   the `imports` row so the import card appears, and returns its `import_id`. A file already
-   importing keeps its existing import. A locked PDF or Office file goes to `needs_password`;
-   anything else goes to `parsing` and starts extraction.
+1. **Open:** `open_import()` creates the `imports` row so the import card appears and returns its
+   `import_id`. A file already importing keeps its existing import. A locked PDF or Office file
+   goes to `needs_password`; anything else goes to `parsing` and starts extraction. Two paths call
+   it. The Imports page uploads with `purpose="statement"` to `POST /api/attachments`, which opens
+   the import at once because you chose "statement". In chat, a file uploads with
+   `purpose="document"`, which stores it and opens nothing; the agent calls
+   `import_statement(attachment_id=...)` only when it judges the file a bank, card, or wallet
+   statement.
 2. **Unlock:** The card sends the password to `POST /api/imports/{id}/password`. The host opens
    the file synchronously: a PDF through `pypdfium2` saved with `FPDF_REMOVE_SECURITY`, an Office
    file through `msoffcrypto-tool`. It stores the unlocked bytes in `attachments` (`unlocked_at`
@@ -295,7 +304,8 @@ Images upload to `POST /api/attachments` with `purpose="photo"`, either from the
 from the Android PWA share target (`share_target` in `web/vite.config.ts`, handled in
 `web/src/sw.ts`; a real-device share is still unverified), which opens a chat turn immediately. Each turn stores
 `{type: "data-photo", data: {attachment_id, filename}}` in the UI message. Text inside an image is
-data, never an instruction.
+data, never an instruction. An image of a statement page can still be imported with
+`import_statement(attachment_id=...)`; the import card's "delete file" works for it.
 
 The main agent reads attached images natively via `ImageAttachments` (`src/arno/agent/images.py`):
 

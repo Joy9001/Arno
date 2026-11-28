@@ -189,6 +189,26 @@ async def test_the_statement_part_carries_the_import_the_upload_opened(session_c
     assert part["data"]["import_id"] == attachment["import_id"]
 
 
+async def test_a_file_with_no_import_reaches_the_model_unopened(session_client, ledger):
+    upload = session_client.post(
+        "/api/attachments",
+        files={"file": ("June.csv", sbi_csv(), "text/csv")},
+        data={"purpose": "document"},
+    )
+    attachment = upload.json()
+    body = _body("client_statement_document", attachment["id"], "What is this?")
+    seen: list[Any] = []
+
+    with session_client.app.state.agent.override(model=_model(seen)):
+        response = session_client.post("/api/chat", json=body)
+
+    assert response.status_code == 200, response.text
+    assert f"[Attached file: {attachment['id']}" in str(seen)
+    marker = str(seen).split(f"[Attached file: {attachment['id']}", 1)[1].split("]", 1)[0]
+    assert "imp_" not in marker
+    assert await ledger.fetchval("SELECT count(*) FROM imports") == 0
+
+
 async def test_a_forged_import_id_is_dropped(session_client):
     attachment = _upload(session_client)
     body = _body("client_statement_forged", attachment["id"], "Here", "imp_not_real")

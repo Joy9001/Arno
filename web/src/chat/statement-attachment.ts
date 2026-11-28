@@ -31,7 +31,6 @@ type Uploaded = {
   id: string;
   filename: string;
   detected_kind: string;
-  import_id: string;
 };
 
 function validationError(file: File): string | null {
@@ -63,7 +62,8 @@ function pending(file: File): PendingAttachment {
 /**
  * Uploads only when the composer sends. The completed attachment carries an app
  * reference, never the document bytes, so the model and the browser cloud never
- * receive the file body.
+ * receive the file body. A chat upload opens no import: the agent reads the file
+ * and imports it only if it is a statement.
  */
 export const statementAttachmentAdapter: AttachmentAdapter = {
   accept: STATEMENT_ACCEPT,
@@ -75,7 +75,7 @@ export const statementAttachmentAdapter: AttachmentAdapter = {
   async send(attachment, options): Promise<CompleteAttachment> {
     const form = new FormData();
     form.append("file", attachment.file, attachment.file.name);
-    form.append("purpose", "statement");
+    form.append("purpose", "document");
     let uploaded: Uploaded;
     try {
       uploaded = await api<Uploaded>("/api/attachments", {
@@ -100,7 +100,6 @@ export const statementAttachmentAdapter: AttachmentAdapter = {
             attachment_id: uploaded.id,
             filename: uploaded.filename,
             detected_kind: uploaded.detected_kind,
-            import_id: uploaded.import_id,
           },
         },
       ],
