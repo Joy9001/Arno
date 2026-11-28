@@ -51,10 +51,26 @@ and its password are untouched.
 
 ### 4. Update and start `api`
 
-Run `git pull` (or pull the new image), then:
+Run `git pull`, and set `ARNO_VERSION` in `.env` to the new release if you pin it. Pulling the image
+alone is not enough: `compose.yaml` changed, and the new `sandbox` service builds from the checkout.
+Then pull and build:
 
 ```bash
-docker compose up -d api
+docker compose pull api db
+docker compose build sandbox
+```
+
+If `RESTIC_REPOSITORY` is the default `/backups/restic`, give the old backup volume to the `api` user
+once:
+
+```bash
+docker compose run --rm --no-deps --user root --entrypoint sh api -c "chown -R 10001:10001 /backups"
+```
+
+Start the stack. `--remove-orphans` removes the old `backup` and `whisper` containers:
+
+```bash
+docker compose up -d --remove-orphans
 docker compose logs api
 ```
 

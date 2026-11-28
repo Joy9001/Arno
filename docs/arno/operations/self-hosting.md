@@ -95,7 +95,7 @@ that control security headers, sessions, background tasks, backups, and UI links
 | `ARNO_MATCH_KEY` | Unset | Secret key for one-way hashes of third-party account numbers in statement narrations. Set a long random value once; changing it causes older statement lines to stop matching future imports. |
 | `ARNO_TRUSTED_HOSTS` | `localhost,127.0.0.1,testserver,*.ts.net` | Comma-separated `Host` header allowlist enforced by `TrustedHostMiddleware`. |
 | `ARNO_SESSION_TTL_DAYS` | `30` | Passphrase cookie lifetime in days. |
-| `ARNO_OWNER_EMAIL` | Unset | Your Tailscale login. A request whose `Tailscale-User-Login` header equals it (case-insensitive) is the owner. Trustworthy only while `api` stays loopback-only behind `tailscale serve`. |
+| `ARNO_OWNER_EMAIL` | Unset | Your Tailscale login. A request whose `Tailscale-User-Login` header equals it (case-insensitive) is the owner, when it comes from loopback or the Docker gateway that delivers published-port traffic. Other containers' requests get `401`. Trustworthy only while `api` stays loopback-only behind `tailscale serve`. Rootless Docker and Podman may present another peer address; use `ARNO_PASSPHRASE` there. |
 | `ARNO_PASSPHRASE` | Unset | Optional passphrase that sets a signed `arno_session` cookie. Changing it signs out every device. |
 | `ARNO_SANDBOX_SUBNET` | Unset (Compose sets `10.89.250.0/24`) | The `sandbox-net` subnet. Requests from it are refused with `403`, so model-written code cannot borrow the owner header. |
 | `ARNO_COOKIE_SECURE` | `1` | Controls the `Secure` attribute on `arno_session`. Set `0` only to sign in over plain `http`. |
@@ -384,12 +384,13 @@ attachments, and are not encrypted like restic archives. They are a rollback aid
 
 ### Update Arno
 
-Verify a recent off-site backup exists, update `ARNO_VERSION` in `.env` (or pull the updated git
-checkout), and run:
+Verify a recent off-site backup exists, run `git pull` (the `sandbox` image builds from the
+checkout), update `ARNO_VERSION` in `.env` if you pin it, and run:
 
 ```bash
 docker compose pull api db
-docker compose up -d
+docker compose build sandbox
+docker compose up -d --remove-orphans
 ```
 
 The API writes a pre-migration dump before applying pending migrations transactionally. If an update
