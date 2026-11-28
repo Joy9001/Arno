@@ -98,6 +98,8 @@ async def test_the_preview_names_a_remote_provider_without_any_key_and_a_local_o
     monkeypatch.setenv("CHAT_MODEL", "example-chat")
     monkeypatch.setenv("CHAT_PROVIDER", "example")
     monkeypatch.setenv("CHAT_API_KEY", "sk-live-must-never-be-echoed")
+    monkeypatch.setenv("CHAT_FALLBACK_BASE_URL", "https://fallback.example.com/v1")
+    monkeypatch.setenv("CHAT_FALLBACK_MODEL", "fallback-chat")
 
     preview = await deletion.preview(db, "everything")
 
@@ -107,8 +109,8 @@ async def test_the_preview_names_a_remote_provider_without_any_key_and_a_local_o
     assert roles["chat"]["provider"] == "example"
     assert roles["chat"]["host"] == "api.example.com"
     assert "cannot be recalled by Arno" in roles["chat"]["note"]
-    assert roles["vision"]["host"] == "127.0.0.1"
-    assert "stays on this machine" in roles["vision"]["note"]
+    assert roles["chat_fallback"]["host"] == "fallback.example.com"
+    assert "cannot be recalled by Arno" in roles["chat_fallback"]["note"]
     assert "stays on this machine" in roles["stt"]["note"]
 
 

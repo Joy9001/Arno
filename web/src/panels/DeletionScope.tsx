@@ -3,7 +3,7 @@ import { useApi } from "../useApi";
 
 const ROLE_LABEL: Record<string, string> = {
   chat: "Chat",
-  vision: "Statement pages",
+  chat_fallback: "Chat fallback",
   stt: "Voice",
 };
 

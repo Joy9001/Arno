@@ -213,7 +213,7 @@ export type DeletionRemoval = { table: string; count: number };
 export type DeletionRetention = { what: string; why: string };
 
 export type DeletionProvider = {
-  role: "chat" | "vision" | "stt";
+  role: "chat" | "chat_fallback" | "stt";
   provider: string;
   host: string;
   note: string;

@@ -71,7 +71,8 @@ BACKUP_NOTE = (
 # (env prefix, role the UI shows, what that role was sent)
 _PROVIDER_ROLES = (
     ("CHAT", "chat", "text"),
-    ("VISION", "vision", "images and statement pages"),
+    # A failed chat request goes to the fallback with the whole turn, so it holds copies too.
+    ("CHAT_FALLBACK", "chat_fallback", "text"),
     ("STT", "stt", "voice audio"),
 )
 
