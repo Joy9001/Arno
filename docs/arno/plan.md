@@ -90,8 +90,8 @@ enough for answers and affordability verdicts on day one.
 - **Multistep modeling:** For arithmetic beyond SQL and the projection, the agent writes a short
   Python script (`run_python`) that runs in the isolated `sandbox` service and states only what
   the script prints.
-- **Web search:** The model's own search, or Brave Search when `BRAVE_API_KEY` is set, for current
-  rates and rules. Replies cite sources as `[n]`.
+- **Web search and fetch:** The model's native tools when supported, otherwise local DDGS search
+  and URL fetching, for current rates and rules. Replies cite search sources as `[n]`.
 - **Affordability:** Computed in code as `yes`, `yes-but`, or `no` from 2,048 seeded daily
   scenarios. Scheduled events are exact and variable spend is resampled from history. A `yes`
   requires at least a 90% probability of staying above the floor and at least a 99% probability of
@@ -143,7 +143,7 @@ The following table states the non-functional targets:
 | Autonomy | The agent starts no write on its own except saving visible, undoable memories, and never moves money |
 | Durability | Daily encrypted `pg_dump` through restic, run inside the API, with off-site targets and a verified `arno restore` drill |
 | Security | Private Tailscale network only, Tailscale identity or passphrase login, encrypted host disk, encrypted off-site backups, environment variables for deployment secrets, and an isolated `sandbox` service for model-written Python |
-| Privacy | Per-role provider switch; only configured inference requests, encrypted backups, and the optional notification webhook leave the host |
+| Privacy | Per-role provider switch; inference requests, web searches and fetches, encrypted backups, and the optional notification webhook leave the host |
 | Honesty | Tools distinguish zero from unknown and report data age, coverage gaps, and source IDs |
 | Measured quality | The agent eval suite with `pass^3` grading ([success measures](architecture.md#success-measures)) |
 
@@ -177,7 +177,7 @@ The following table records the build-versus-buy decision for each component:
 | Observability | Buy: Arize Phoenix + stock OpenTelemetry SDK | FastAPI, asyncpg, and PydanticAI spans export over OTLP/HTTP to stock Phoenix on SQLite (`--profile obs`, off by default); no custom span, exporter, or replay code ([`operations/observability.md`](operations/observability.md)) |
 | Model cost | Build: `llm_usage` table + one shared daily cap | One row per model response, priced by `genai-prices` through PydanticAI; $20 a day shared by every role, reset at midnight IST; unpriced models count as $0. Replaces the spend ledger, cost journal, pricing and metering modules, and per-run budgets ([`specs/cost-tracking.md`](specs/cost-tracking.md)) |
 | Model-written Python | Build: isolated `sandbox` service | Stateless container on an internal network with no internet or database route, read-only, resource-capped, and given no secrets; `api` reaches it at `ARNO_SANDBOX_URL` through `run_python` |
-| Web search | Buy: model-native search, else Brave Search | The agent searches only when the model supports it or `BRAVE_API_KEY` is set ([`specs/tools.md`](specs/tools.md#web_search)) |
+| Web search and fetch | Buy: model-native tools, else local fallbacks | DDGS search and URL fetching need no search API key ([`specs/tools.md`](specs/tools.md#web_search)) |
 | Double-entry ledger core | Build: `movements` and `movement_legs` | Each leg moves a positive amount between two different accounts, so the ledger is zero-sum by `CHECK` constraint and a balance is a sum of legs; corrections edit in place and `undo_log` snapshots make every write undoable |
 | Ledger mapping, projection engine, patterns | Build | Core product differentiator ([`specs/data-and-engine.md`](specs/data-and-engine.md)) |
 
@@ -263,7 +263,7 @@ Everything the plan scopes is built and released. The build covers:
 - **Ledger:** accounts, balanced `movements` and `movement_legs`, schedules, goals, categories,
   an `undo_log` for every write, export, and the encrypted daily backup with `arno restore`.
 - **Agent:** streaming chat with persistent threads, provider switching with a shared daily spend
-  cap, three read tools, six write tools, web search, typed memories, and agent-led setup.
+  cap, three read tools, six write tools, web search and fetch, typed memories, and agent-led setup.
 - **Import and capture:** statement import through the password card, extraction, verification
   checks, and the review card, then `categorize_import`; voice notes and receipt photos with an
   Android share target.

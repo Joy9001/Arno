@@ -72,7 +72,6 @@ class Settings:
     pre_migration_dir: Path
     notify_webhook_url: str | None = None
     sandbox_url: str = "http://sandbox:8001"
-    brave_api_key: str | None = None
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -117,7 +116,6 @@ class Settings:
             sandbox_url=os.environ.get("ARNO_SANDBOX_URL", "http://sandbox:8001")
             .strip()
             .rstrip("/"),
-            brave_api_key=os.environ.get("BRAVE_API_KEY", "").strip() or None,
         )
 
 

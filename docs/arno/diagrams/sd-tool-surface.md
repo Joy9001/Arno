@@ -1,7 +1,7 @@
 # Reads compute; every write is a direct call
 
 **What it shows:** The agent's tool surface. Three read tools (`run_query`, `project`, and
-`run_python`) and web search are direct tool calls that never write. The six write tools
+`run_python`) plus web search and fetch never write. The six write tools
 (`record_movements`, `correct_movement`, `update_setup`, `undo`, `import_statement`, and
 `categorize_import`) are direct calls too. Writes
 land instantly with undo, except a wide `correct_movement` scope, archiving, and settings, which

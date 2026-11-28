@@ -74,6 +74,12 @@ def _answers() -> list[Case[EvalInput, EvalOutput, EvalMeta]]:
             {"check": "web_search_private"},
         ),
         _case(
+            "ans_web_fetch_page",
+            "answers",
+            ["Open https://example.com/ and tell me what the page says it is for."],
+            {"must_read": ["web_fetch"], "must_say": ["example", "documentation"]},
+        ),
+        _case(
             "ans_food_last_month",
             "answers",
             ["How much did I spend on food last month?"],

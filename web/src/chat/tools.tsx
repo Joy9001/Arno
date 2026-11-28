@@ -89,4 +89,5 @@ export const CHAT_TOOLKIT = defineToolkit({
   categorize_import: { type: "backend", render: Tool },
   run_python: { type: "backend", render: Tool },
   web_search: { type: "backend", render: Tool },
+  web_fetch: { type: "backend", render: Tool },
 });

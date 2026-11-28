@@ -27,7 +27,7 @@ correctness does.
 - **Today's weight is a ratchet:**
   - 3 always-on services (`db`, `api`, `sandbox`) plus 2 profiles (`obs`, `local-llm`).
   - 26 tables, 5 views, and 4 roles.
-  - 9 agent tools plus `web_search`.
+  - 9 agent tools plus `web_search` and `web_fetch`.
   - 8 stylesheets.
   - 23 API Python, 8 sandbox Python, and 25 web runtime dependencies.
 

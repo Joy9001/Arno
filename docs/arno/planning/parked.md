@@ -204,10 +204,9 @@ interface later is mechanical.
 
 ### Egress proxy
 
-**Why parked:** The agent's only outbound tool is `web_search`, which sends a query string, and the
-sandbox has no network route. An egress proxy would defend only against a compromised
-dependency, which could still exfiltrate data through an allowed LLM endpoint using an attacker's
-key ([`architecture.md`](../architecture.md)).
+**Why parked:** Web search sends a query string and web fetch requests a URL; the sandbox has no
+network route. An allowlisting proxy would restrict the pages web fetch can reach and add a
+service to maintain ([`architecture.md`](../architecture.md)).
 
 **Future shape:** An internal Docker Compose network paired with an allowlisting proxy sidecar
 following

@@ -105,7 +105,6 @@ that control security headers, sessions, background tasks, backups, and UI links
 | `ARNO_JOBS_ENABLED` | `1` | Runs the minute loop and spawned background tasks in `api`. Set to `0` for read-only processes or tests. |
 | `ARNO_NOTIFY_WEBHOOK_URL` | Unset | Posts each new inbox item to this URL. An `api.telegram.org` bot URL (with `chat_id` in the query) receives the form field `text`; any other URL, such as an ntfy topic, receives a plain-text body with a `Title` header. Items carry amounts and merchant names, so use a channel you trust. |
 | `ARNO_SANDBOX_URL` | `http://sandbox:8001` | Address of the isolated code sandbox the `run_python` tool posts to. Compose sets it; for `uv run arno serve` on the host, run the sandbox container and point at its published port. |
-| `BRAVE_API_KEY` | Unset | Enables Brave Search for models without built-in web search. Without it and without a built-in search model, the agent has no web search. |
 | `ARNO_ENV_FILE` | `.env` | Environment file read by `api` in Compose. Override only for isolated checks. |
 ### Start the stack
 
@@ -258,7 +257,8 @@ summarizes what leaves the host for each configured role or service.
 | Role or service | Data sent | When |
 |---|---|---|
 | Chat | Thread history and tool returns (query rows, projection results, and `run_python` output, which include balances, account names, and payees) | Every chat turn or scheduled question |
-| Web search | A search query. With a model that has built-in search, it goes to that model's provider; otherwise it goes to Brave Search when `BRAVE_API_KEY` is set. The prompt forbids personal details in a query | Only when the agent searches |
+| Web search | A search query goes to the model provider when native search is supported, otherwise to the engines DDGS selects. The prompt forbids personal details in a query | Only when the agent searches |
+| Web fetch | The requested URL goes to the model provider when native fetch is supported, otherwise the API requests it directly from the target website | Only when the agent fetches a page |
 | Code sandbox | Nothing: the `sandbox` container has no internet route | |
 | Vision | Receipt or UPI photo, or scanned statement pages when OCR fails or the agent requests vision | Each photo or fallback statement page |
 | Speech-to-text | Recorded audio and, when `STT_PAYEE_CONTEXT=1`, active payee names | Each voice note |

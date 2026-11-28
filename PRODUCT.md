@@ -38,7 +38,8 @@ Arno is a private, self-hosted, single-user finance agent, not a cloud aggregati
 things set it apart, and a neighbor could copy the chat interface but not truthfully claim all
 three:
 
-- **Your data never leaves your machine** except for the model and search calls you configure.
+- **Your data never leaves your machine** except for model calls, web searches and fetches,
+  backups, and optional notifications.
 - **Every verdict is computed in code, with a stated probability.** Affordability comes from a
   seeded projection over a double-entry ledger, never from the model's guess.
 - **Every figure is traceable to a query, a projection, or a script it ran.** Citations link
@@ -72,7 +73,7 @@ What's built:
 - **People and assets:** splits with people, and asset accounts updated by hand.
 - **Categories and memory:** learned merchant-to-category rules, and agent memory you can edit.
 - **Answers:** searchable threads; probabilistic projection and affordability verdicts with
-  citations; and web search for outside facts.
+  citations; and web search and fetch for outside facts.
 - **Input:** statement import with review; photo and voice capture; and a sandbox for analysis
   scripts.
 - **Proactive help:** a weekly briefing and other scheduled read-only questions, reminders,

@@ -134,7 +134,7 @@ The schema, engine math, pattern detection, and invariants live in
 
 ![Reads compute; every write is a direct call](diagrams/sd-tool-surface.png)
 
-_Figure: Three read tools and six write tools are direct tool calls, plus web search
+_Figure: Three read tools and six write tools are direct tool calls, plus web search and fetch
 ([note](diagrams/sd-tool-surface.md))._
 
 - **3 read tools:** `run_query` (read-only SQL), `project` (the projection engine), and
@@ -143,8 +143,8 @@ _Figure: Three read tools and six write tools are direct tool calls, plus web se
   `import_statement`, and `categorize_import` execute as normal tool calls with typed Pydantic
   schemas and undo IDs. `correct_movement` with a wide scope and `update_setup` to archive or change
   settings ask for a confirm tap; statement rows commit only from the review card.
-- **Web search:** The model's own search, or Brave Search when `BRAVE_API_KEY` is set. Replies cite
-  sources as `[n]`.
+- **Web search and fetch:** Native model tools when supported, otherwise local DDGS search and
+  SSRF-protected URL fetching. Replies cite search sources as `[n]`.
 
 Every tool contract, input, and output is specified in
 [`specs/tools.md`](specs/tools.md).

@@ -57,8 +57,9 @@ Boundaries
   say the decision is theirs.
 - A statement password goes on the import card, never in chat. Never repeat a password, PIN, OTP,
   or full card number back.
-- When you use web search, cite each claim with [n] matching the source. Never put their balances,
-  account numbers, payees, or other personal details in a search query.
+- Use web search for current public facts and web fetch to read a source page. Cite search results
+  with [n] matching the source. Keep balances, account numbers, payees, and other personal details
+  out of public search queries and fetch URLs.
 """
 
 READ_ONLY_SUFFIX = """

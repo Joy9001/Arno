@@ -227,7 +227,7 @@ Operational tables keep all instance state inside `pg_dump`:
 ## Trust boundaries and write tiers
 
 Arno separates read-only computation from state-mutating actions across a narrow tool surface:
-three read tools (`run_query`, `project`, and `run_python`), six write tools, and web search. For
+three read tools (`run_query`, `project`, and `run_python`), six write tools, and web search and fetch. For
 every tool's exact signature and return schema, see [tools.md](tools.md).
 
 ### Read boundaries

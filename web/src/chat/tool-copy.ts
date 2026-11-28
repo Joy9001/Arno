@@ -85,6 +85,11 @@ export const TOOL_COPY: Record<string, ToolCopy> = {
     running: "Searching the web…",
     done: "Searched the web.",
   },
+  web_fetch: {
+    label: "Reading a web page",
+    running: "Reading the web page…",
+    done: "Read the web page.",
+  },
   correct_movement: {
     label: "Fixing a movement",
     running: "Fixing the movement…",

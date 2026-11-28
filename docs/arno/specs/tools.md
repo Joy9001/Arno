@@ -1,7 +1,7 @@
 # Tool contracts
 
 This specification defines the contracts for the agent's tools: three read tools, six write tools,
-and web search. For data-model conventions, write tiers, and engine math see
+and web search and fetch. For data-model conventions, write tiers, and engine math see
 [data-and-engine.md](data-and-engine.md).
 
 Tool summaries here track the live docstrings in `src/arno/agent/toolset.py`, which is the source of
@@ -103,17 +103,20 @@ states must come from this output.
 
 ### `web_search`
 
-**Purpose:** Current facts the ledger cannot hold, such as rates, rules, and prices. Search is
-optional: the model's own native search runs when the model supports it. Otherwise, with
-`BRAVE_API_KEY` set, a local Brave Search tool runs. With neither, the agent has no web search.
+**Purpose:** Current facts the ledger cannot hold, such as rates, rules, and prices. The model's
+native search runs when supported. Otherwise Arno's local adapter uses DDGS's default engine
+selection for general web search without an API key. The prompt forbids putting balances, account
+numbers, payees, or other personal details in a query.
 
-**Input:** `web_search(query: str)` for the Brave tool. The prompt forbids putting balances,
-account numbers, payees, or other personal details in a query.
+**Output:** The local search returns up to five results with `id`, `title`, `url`, and `snippet`.
+The adapter numbers results across the turn and emits Vercel AI SDK `source-url` parts, so the
+reply cites each claim as `[n]`. A temporary search failure returns a structured error.
 
-**Output:** `[{"id": "1", "title", "url", "snippet", "published_at"}]`, up to five results, with
-`id` counting up across the turn. The tool also emits a Vercel AI SDK `source-url` part with the
-title, URL, and snippet, so the reply cites each claim as `[n]`. A Brave outage returns
-`{"error": "..."}`.
+### `web_fetch`
+
+The model's native fetch runs when supported; otherwise PydanticAI fetches URLs locally with its
+SSRF protection. Fetching sends the requested URL to the target website. A local 401 or 403 returns
+a structured site-refused result so the agent can look for another public source.
 
 ---
 

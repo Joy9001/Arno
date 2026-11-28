@@ -34,7 +34,7 @@ window variable is `LLM_CONTEXT_WINDOW`. `CHAT_FALLBACK` is its own role and inh
 | `ToolErrorsToModel` | Converts unexpected tool failures into structured error payloads while propagating `COST_STOP_ERRORS` unchanged | `src/arno/agent/capabilities.py` |
 | `ProcessHistory(trim_old_tool_payloads)` | When the last request's input tokens reach 70% of the chat context window (`LLM_CONTEXT_WINDOW`, default `128_000`), blanks older read-tool returns outside the newest 10 messages. Write-tool returns are never trimmed | `src/arno/agent/capabilities.py` |
 | `ImageAttachments` | Hydrates raw `BinaryContent` from `attachments` onto outgoing requests without storing base64 in `model_history` | `src/arno/agent/images.py` |
-| `web_search` | `WebSearch` capability: the model's native search when it has one, else a local Brave tool when `BRAVE_API_KEY` is set ([`tools.md`](tools.md#web_search)) | `src/arno/agent/builder.py` |
+| `web_search`, `web_fetch` | Native provider tools when supported; otherwise local DDGS search and SSRF-protected URL fetch ([`tools.md`](tools.md#web_search)) | `src/arno/agent/builder.py` |
 | `ModelFallback` | Falls back to the configured backup model (`sticky=False`) when the primary fails after the SDK's own retries (`max_retries=2`); omitted when no backup is set | `src/arno/agent/models.py` |
 | `usage_hooks(role)` | Core `Hooks` that refuse a request once the shared daily cap is reached and write one `llm_usage` row per model response; attached with role `chat` only ([`cost-tracking.md`](cost-tracking.md)) | `src/arno/agent/usage.py` |
 
@@ -50,8 +50,8 @@ Statement uploads and review progress remain available in **Activity → Imports
 
 ## Tool surface
 
-The agent has nine tools plus web search, all thin adapters in `src/arno/agent/toolset.py` over
-plain functions in `src/arno/tools/`. [`tools.md`](tools.md) owns the list and every contract.
+The agent has nine application tools plus web search and fetch. Application tools are thin adapters
+in `src/arno/agent/toolset.py` over plain functions in `src/arno/tools/`. [`tools.md`](tools.md) owns the list and every contract.
 `run_query` is the one wide read: the model computes with SQL or a `run_python` script and reads
 the result instead of doing arithmetic in prose (architecture rule 1, `plan.md` §4).
 

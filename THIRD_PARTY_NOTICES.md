@@ -44,8 +44,8 @@ These are installed from PyPI and carry their own license files in the image:
 
 ## Python runtime dependencies
 
-Every Python distribution installed by `uv sync` ships its own license file in the image, under
-its `.dist-info` directory. The direct dependencies below are the ones Arno chooses.
+Python distributions installed by `uv sync` ship their packaged notices in the image under
+their `.dist-info` directories. The direct dependencies below are the ones Arno chooses.
 
 | Package | License |
 |---|---|
@@ -67,6 +67,32 @@ its `.dist-info` directory. The direct dependencies below are the ones Arno choo
 | `typer` | MIT |
 | `tzdata` (Windows only: time-zone data that Linux takes from the system) | Apache-2.0 |
 | `uvicorn` | BSD-3-Clause |
+
+The PydanticAI `duckduckgo` and `web-fetch` extras also install `ddgs`, `primp`,
+`beautifulsoup4`, `markdownify`, and `soupsieve` under MIT, and `lxml` under BSD-3-Clause.
+The `primp` 2.0.1 wheel includes the license identifiers of bundled Rust dependencies in its
+CycloneDX SBOM. The [primp MIT license](https://github.com/deedy5/primp/blob/v2.0.1/LICENSE)
+accompanies the wheel here.
+
+Copyright (c) 2024 deedy5
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 Weak-copyleft libraries are used unmodified. NumPy's Linux wheel
 bundles OpenBLAS and LAPACK (BSD-3-Clause), `libgfortran` (GPL-3.0-or-later WITH
