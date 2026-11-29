@@ -108,6 +108,47 @@ it("offers a retry after transcription fails and attaches only the successful re
   expect(stop).toHaveBeenCalledTimes(2);
 });
 
+it("reports a silent recording instead of uploading it", async () => {
+  class Recorder {
+    static isTypeSupported() {
+      return true;
+    }
+    state = "inactive";
+    onstart?: () => void;
+    onstop?: () => void;
+    ondataavailable?: (event: { data: Blob }) => void;
+    start() {
+      this.state = "recording";
+      this.onstart?.();
+    }
+    stop() {
+      this.ondataavailable?.({ data: new Blob(["silence"]) });
+      this.state = "inactive";
+      this.onstop?.();
+    }
+  }
+  vi.stubGlobal("navigator", {
+    mediaDevices: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })) },
+  });
+  vi.stubGlobal("MediaRecorder", Recorder);
+  vi.stubGlobal(
+    "OfflineAudioContext",
+    class {
+      decodeAudioData = async () => ({ numberOfChannels: 1, getChannelData: () => new Float32Array(480) });
+    },
+  );
+  vi.stubGlobal("fetch", vi.fn());
+
+  const onError = vi.fn();
+  const adapter = new ServerDictationAdapter(async () => "thread", new VoiceAttachments(), vi.fn(), onError, vi.fn());
+  const session = adapter.listen();
+  await new Promise<void>((resolve) => session.onSpeechStart(resolve));
+  await session.stop();
+
+  expect(onError).toHaveBeenCalledWith("thread", expect.stringContaining("No sound reached the microphone"));
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 describe("reading a thread's history", () => {
   const aui = {
     threadListItem: { getState: () => ({ remoteId: "thread/1" }) },

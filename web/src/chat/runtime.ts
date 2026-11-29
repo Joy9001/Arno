@@ -238,6 +238,19 @@ function stopTracks(stream: MediaStream | null) {
   stream?.getTracks().forEach((track) => track.stop());
 }
 
+// Whisper turns silence into invented text, so a silent clip never leaves the browser.
+async function isSilent(blob: Blob): Promise<boolean> {
+  try {
+    const audio = await new OfflineAudioContext(1, 1, 48_000).decodeAudioData(await blob.arrayBuffer());
+    for (let channel = 0; channel < audio.numberOfChannels; channel += 1) {
+      if (audio.getChannelData(channel).some((sample) => Math.abs(sample) > 1e-4)) return false;
+    }
+    return true;
+  } catch {
+    return false; // A clip the browser cannot decode still goes to the server.
+  }
+}
+
 function microphoneError(error: unknown): string {
   if (!(error instanceof Error)) return "Microphone access was refused.";
   if (error.name === "NotAllowedError" || error.name === "SecurityError") {
@@ -447,6 +460,15 @@ export class ServerDictationAdapter implements DictationAdapter {
           } else {
             fail(threadId, "Nothing was recorded.");
           }
+          return;
+        }
+        const silent = await isSilent(blob);
+        if (capture.cancelled) {
+          settle();
+          return;
+        }
+        if (silent) {
+          fail(threadId, "No sound reached the microphone. Check which microphone your browser and system are using.");
           return;
         }
         this.onStatus(threadId, { kind: "transcribing", message: "Transcribing…" });
