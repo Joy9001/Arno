@@ -12,6 +12,18 @@
         ],
         "createdAt": "2026-11-27T22:44:08.135Z",
         "reason": "Claude: doc diagrams use the diagram-design skill's own skin (see each diagram's .md Source line), not the web app's DESIGN.md type system"
+      },
+      {
+        "rule": "overused-font",
+        "value": "geist mono",
+        "createdAt": "2026-11-29T18:49:35.374Z",
+        "reason": "diagram-design skill: docs/arno/diagrams/*.html use diagram-design typography"
+      },
+      {
+        "rule": "overused-font",
+        "value": "instrument serif",
+        "createdAt": "2026-11-29T18:49:35.512Z",
+        "reason": "diagram-design skill: docs/arno/diagrams/*.html use diagram-design typography"
       }
     ]
   }

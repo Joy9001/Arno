@@ -61,7 +61,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 960 500" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="readme-how-it-works-title readme-how-it-works-desc">
         <title id="readme-how-it-works-title">How an Arno answer is made</title>
-        <desc id="readme-how-it-works-desc">Your message goes to the agent, which calls plain-Python tools; the tools read the Postgres ledger, run the projection engine, and run scripts in an isolated sandbox, and the reply reaches you as an answer with verdict cards and citations.</desc>
+        <desc id="readme-how-it-works-desc">Your message goes to the agent, which calls plain-Python tools and web search or fetch; the tools read the Postgres ledger, run the 2,048-scenario projection engine, and run scripts in an isolated sandbox, and the reply reaches you as an answer with verdict cards and citations.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
         </defs>
@@ -69,22 +69,27 @@
         <rect width="100%" height="100%" fill="#f5f5f5"/>
 
         <!-- Arrows (drawn before boxes) -->
+        <!-- Your message -> The agent -->
         <path d="M 208,208 H 248" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <path d="M 448,208 H 528" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <path d="M 400,168 V 88 Q 400,80 408,80 H 528" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <path d="M 620,112 V 168" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <path d="M 712,188 H 728 Q 736,188 736,180 V 88 Q 736,80 744,80 H 760" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <path d="M 712,228 H 760" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <path d="M 348,248 V 320" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <path d="M 248,352 H 208" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- The agent -> Web search & fetch -->
+        <path d="M 380,168 V 88 Q 380,80 388,80 H 512" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- The agent -> Plain-Python tools -->
+        <path d="M 448,208 H 512" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Plain-Python tools -> Projection engine, Postgres ledger, Code sandbox -->
+        <path d="M 696,188 H 712 Q 720,188 720,180 V 88 Q 720,80 728,80 H 744" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 696,208 H 744" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 696,228 H 712 Q 720,228 720,236 V 328 Q 720,336 728,336 H 744" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- The agent -> Confirm cards -> Answer -->
+        <path d="M 348,248 V 304" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 248,336 H 208" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
 
         <!-- Arrow labels -->
-        <rect x="436" y="60" width="64" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="468" y="69" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">WHAT-IFS</text>
-        <rect x="456" y="188" width="64" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="488" y="197" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">READ, WRITE</text>
-        <rect x="356" y="280" width="72" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="360" y="289" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.06em">REPLY</text>
+        <rect x="416" y="60" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="454" y="69" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">OUTSIDE FACTS</text>
+        <rect x="454" y="188" width="52" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="480" y="197" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">TOOLS</text>
+        <rect x="356" y="270" width="38" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="360" y="279" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.06em">REPLY</text>
 
         <!-- You -->
         <rect x="40" y="168" width="168" height="80" rx="6" fill="#f5f5f5"/>
@@ -100,45 +105,53 @@
         <text x="348" y="216" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">decides what to compute;</text>
         <text x="348" y="228" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">a pinned model + fallback</text>
 
-        <!-- Code sandbox -->
-        <rect x="528" y="48" width="184" height="64" rx="6" fill="#f5f5f5"/>
-        <rect x="528" y="48" width="184" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="620" y="76" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Code sandbox</text>
-        <text x="620" y="92" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">run_python in an isolated container</text>
+        <!-- Web search & fetch -->
+        <rect x="512" y="48" width="184" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="512" y="48" width="184" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="604" y="72" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Web search &amp; fetch</text>
+        <text x="604" y="88" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">native or local search,</text>
+        <text x="604" y="100" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">cited as [n]</text>
 
         <!-- Tools -->
-        <rect x="528" y="168" width="184" height="80" rx="6" fill="#f5f5f5"/>
-        <rect x="528" y="168" width="184" height="80" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="620" y="200" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Plain-Python tools</text>
-        <text x="620" y="216" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">reads, writes with undo,</text>
-        <text x="620" y="228" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">read-only SQL</text>
+        <rect x="512" y="168" width="184" height="80" rx="6" fill="#f5f5f5"/>
+        <rect x="512" y="168" width="184" height="80" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="604" y="200" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Plain-Python tools</text>
+        <text x="604" y="216" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">reads, writes with undo,</text>
+        <text x="604" y="228" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">read-only SQL</text>
 
         <!-- Projection engine -->
-        <rect x="760" y="48" width="160" height="64" rx="6" fill="#f5f5f5"/>
-        <rect x="760" y="48" width="160" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="840" y="76" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Projection engine</text>
-        <text x="840" y="92" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">16,384 seeded futures</text>
+        <rect x="744" y="48" width="176" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="744" y="48" width="176" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="832" y="76" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Projection engine</text>
+        <text x="832" y="92" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">2,048 seeded futures</text>
 
         <!-- Ledger (store) -->
-        <rect x="760" y="176" width="160" height="64" rx="6" fill="#f5f5f5"/>
-        <rect x="760" y="176" width="160" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
-        <text x="840" y="204" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Postgres ledger</text>
-        <text x="840" y="220" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">double-entry, in paise</text>
+        <rect x="744" y="176" width="176" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="744" y="176" width="176" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="832" y="204" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Postgres ledger</text>
+        <text x="832" y="220" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">double-entry, in paise</text>
+
+        <!-- Code sandbox -->
+        <rect x="744" y="304" width="176" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="744" y="304" width="176" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="832" y="328" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Code sandbox</text>
+        <text x="832" y="344" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">run_python; isolated,</text>
+        <text x="832" y="356" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">no DB or internet</text>
 
         <!-- Confirm cards -->
-        <rect x="248" y="320" width="200" height="64" rx="6" fill="#f5f5f5"/>
-        <rect x="248" y="320" width="200" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="348" y="348" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Confirm cards</text>
-        <text x="348" y="364" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">wide writes wait for a tap</text>
+        <rect x="248" y="304" width="200" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="248" y="304" width="200" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="348" y="332" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Confirm cards</text>
+        <text x="348" y="348" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">wide writes wait for a tap</text>
 
         <!-- Answer -->
-        <rect x="40" y="320" width="168" height="64" rx="6" fill="#f5f5f5"/>
-        <rect x="40" y="320" width="168" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="124" y="348" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Answer</text>
-        <text x="124" y="364" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">verdict cards, citations</text>
+        <rect x="40" y="304" width="168" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="40" y="304" width="168" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="124" y="332" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Answer</text>
+        <text x="124" y="348" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">verdict cards, citations</text>
 
         <!-- Callout -->
-        <text x="40" y="428" fill="#2d3142" font-size="14" font-style="italic" font-family="'Instrument Serif', serif">The model decides what to compute; code computes it, and every number it states comes from a tool or script.</text>
+        <text x="40" y="420" fill="#2d3142" font-size="14" font-style="italic" font-family="'Instrument Serif', serif">The model decides what to compute; code computes it, and every number it states comes from a tool or script.</text>
 
         <!-- Legend -->
         <line x1="40" y1="448" x2="920" y2="448" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>

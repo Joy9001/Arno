@@ -31,16 +31,18 @@ Chat in English, Hindi, or Hinglish, by text or voice.
 | "If I prepay ₹1 lakh on my loan, how much interest do I save?" | Writes a short Python script over your data, runs it in a sandbox, and shows you the script |
 | "Paid ₹480 for chai with the team, Ravi owes me half" | Logs the spend and Ravi's share at once, with undo |
 | "Every Sunday, tell me what I spent on food" | Schedules a read-only question that answers into your inbox |
+| "What's the current RBI repo rate?" | Searches the web without a search API key and cites the source |
 | A photo of a receipt or a UPI screenshot | Turns it into one transaction and keeps the image |
 
 It also sends reminders for bills, EMIs, and card dues, and reconciles bank and card statements
-through a review screen, reading the rows out of PDF, spreadsheet, and text statements. It never
-moves money, never sees a statement password, and never recommends an investment.
+through a review screen, reading the rows out of PDF (digital or scanned), spreadsheet, and text
+statements. It never moves money, never sees a statement password, and never recommends an
+investment.
 
 ## How it works
 
 <p align="center">
-  <img src="docs/arno/diagrams/readme-how-it-works.png" alt="How an Arno answer is made: your message goes to the agent, which calls plain-Python tools; the tools read the Postgres ledger, run the projection engine, and run scripts in an isolated sandbox, and the reply reaches you with verdict cards and citations." width="100%">
+  <img src="docs/arno/diagrams/readme-how-it-works.png" alt="How an Arno answer is made: your message goes to the agent, which calls plain-Python tools and web search or fetch; the tools read the Postgres ledger, run the 2,048-scenario projection engine, and run scripts in an isolated sandbox, and the reply reaches you with verdict cards and citations." width="100%">
 </p>
 
 - The model decides what to compute, and code computes it. Every number in a reply has to come
@@ -49,9 +51,9 @@ moves money, never sees a statement password, and never recommends an investment
   chance your balance stays above your floor, with no goal slipping and no bill missed.
 - One Postgres database holds the whole state, with a double-entry ledger enforced by
   constraints. Money is stored in integer paise.
-- Text from statements and payee notes is treated as data. Wide changes (a category rule for every
-  past row, archiving, settings) wait for your tap on a confirm card; everyday writes are instant
-  and undoable.
+- Text from statements and payee notes is treated as data. Wide changes (category rules for future
+  or past rows, archiving, settings) wait for your tap on a confirm card; everyday writes are
+  instant and undoable.
 
 The [architecture guide](docs/arno/architecture.md) and [tool reference](docs/arno/specs/tools.md)
 go deeper. Decisions live in [`plan.md`](docs/arno/plan.md).
@@ -70,17 +72,18 @@ docker compose up -d         # the first run also builds the sandbox image local
 docker compose logs api   # warns if neither ARNO_OWNER_EMAIL nor ARNO_PASSPHRASE is set
 ```
 
-Tracing is off by default. To turn it on, start the optional Phoenix service with
-`docker compose --profile obs up -d`, fill in the three `PHOENIX_*` secrets in `.env`, and set
-`OTEL_EXPORTER_OTLP_ENDPOINT=http://phoenix:6006`.
+Tracing is off by default. To turn it on, fill in the three `PHOENIX_*` secrets and set
+`OTEL_EXPORTER_OTLP_ENDPOINT=http://phoenix:6006` in `.env`, then run
+`docker compose --profile obs up -d`.
 
-Set `ARNO_OWNER_EMAIL` (your Tailscale login) or `ARNO_PASSPHRASE` in `.env`, then open
-<http://localhost:8000>. Tell Arno your balances,
-salary day, and card dues, and it can answer from the first conversation. To try it on sample data
-first, run `docker compose exec api arno demo seed` on an empty instance.
+With Tailscale, set `ARNO_OWNER_EMAIL` (your Tailscale login) in `.env`, run
+`tailscale serve --bg 8000` on the host, and open the `ts.net` address it prints on your laptop
+or phone. Without Tailscale, set `ARNO_PASSPHRASE` (and `ARNO_COOKIE_SECURE=0` over plain `http`),
+then open <http://localhost:8000>.
 
-For phone access, run `tailscale serve --bg 8000` on the host and open the `ts.net` address it
-prints. Tailscale tells Arno who you are, so `ARNO_OWNER_EMAIL` is all the sign-in you need.
+Tell Arno your balances, salary day, and card dues, and it can answer from the first
+conversation. To try it on sample data first, run `docker compose exec api arno demo seed` on an
+empty instance.
 
 > [!WARNING]
 > Keep `RESTIC_PASSWORD` somewhere other than this machine. The daily backups are encrypted with
@@ -93,8 +96,9 @@ local Ollama), what each provider receives, ports, backups and restore, updates,
 <details>
 <summary>The <code>arno</code> command</summary>
 
-Inside Compose, prefix each command with `docker compose exec api`. Restore is the exception: the
-default backups volume is root-owned, so it takes the form shown in the list.
+Inside Compose, prefix each command with `docker compose exec api`. Restore runs in a one-off
+container; pass `--user root` only when reading a root-owned local backup volume on an older
+install.
 
 ```bash
 arno migrate                    # apply pending SQL migrations
@@ -112,9 +116,10 @@ docker compose run --rm --no-deps --user root api arno restore   # newest backup
 - One user. Tailscale supplies the identity, or an optional passphrase sets a signed cookie.
   Requests from the sandbox network and cross-site requests are refused.
 - The agent's SQL runs as a read-only database role with a two-second timeout and no access to
-  auth tables.
-- There are no analytics. Traces, when you turn them on, stay on the host in Phoenix. Only the
-  model calls you configure leave the machine, and with local models nothing does.
+  secrets, attachments, notifications, undo, or usage tables.
+- There are no analytics. Traces, when you turn them on, stay on the host in Phoenix. Only
+  configured model calls, web searches and fetches, off-site backups, and an optional notification
+  webhook leave the machine.
 
 The [security posture](docs/arno/operations/self-hosting.md#security-and-privacy-posture) and
 [what leaves the host](docs/arno/operations/self-hosting.md#what-leaves-the-host) list what each
