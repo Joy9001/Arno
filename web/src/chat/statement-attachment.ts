@@ -34,13 +34,13 @@ type Uploaded = {
 };
 
 function validationError(file: File): string | null {
-  if (file.size === 0) return "That file is empty. Choose a statement with data in it.";
-  if (file.size > MAX_BYTES) return "That file is over the 25 MB statement limit.";
+  if (file.size === 0) return "That file is empty.";
+  if (file.size > MAX_BYTES) return "That file is over the 25 MB limit.";
   const name = file.name.toLowerCase();
   const supported =
     EXTENSIONS.some((extension) => name.endsWith(extension)) ||
     MIME_TYPES.has(file.type.split(";", 1)[0].trim().toLowerCase());
-  if (!supported) return "Choose a PDF, image, CSV, or spreadsheet statement (XLSX, XLSB, ODS, XLS).";
+  if (!supported) return "Choose a PDF, image, CSV, or spreadsheet (XLSX, XLSB, ODS, XLS).";
   return null;
 }
 
@@ -87,7 +87,7 @@ export const statementAttachmentAdapter: AttachmentAdapter = {
       throw new Error(errorMessage(caught));
     }
     if (!KINDS.has(uploaded.detected_kind)) {
-      throw new Error("That file is not a readable PDF, image, CSV, or spreadsheet statement.");
+      throw new Error("That file is not a readable PDF, image, CSV, or spreadsheet.");
     }
     return {
       ...attachment,
