@@ -404,6 +404,10 @@ attachments, and are not encrypted like restic archives. They are a rollback aid
 
 ### Update Arno
 
+Arno never checks for updates itself. To hear about a release, watch the GitHub repository with
+**Watch → Custom → Releases**, or add `https://github.com/Joy9001/Arno/releases.atom` to a feed
+reader. Each release's notes list upgrade steps beyond the ones below.
+
 Verify a recent off-site backup exists, run `git pull` (the `sandbox` image builds from the
 checkout), update `ARNO_VERSION` in `.env` if you pin it, and run:
 
