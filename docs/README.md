@@ -46,7 +46,7 @@ Technical design and contracts for each subsystem.
 | [`arno/specs/import.md`](arno/specs/import.md) | Statement readers, extraction, verification checks, reconciliation, transfer and card-credit decisions, post-commit categorization, photos, and voice |
 | [`arno/specs/cost-tracking.md`](arno/specs/cost-tracking.md) | The `llm_usage` log, the shared daily spend cap, and unpriced-model handling |
 | [`arno/specs/platform.md`](arno/specs/platform.md) | Repository layout, API surface, authentication and enrollment, scheduler and jobs, database connections and integrity, threat model, and India-specific code |
-| [`arno/specs/web-interface.md`](arno/specs/web-interface.md) | Web navigation, hash routes, page specifications, and frontend stack (visual tokens live in [`DESIGN.md`](../DESIGN.md)) |
+| [`arno/specs/web-interface.md`](arno/specs/web-interface.md) | Web navigation, routes, page specifications, and frontend stack (visual tokens live in [`DESIGN.md`](../DESIGN.md)) |
 
 ### Operations and engineering (`arno/operations/`)
 

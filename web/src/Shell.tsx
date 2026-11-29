@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import {
   AlertCircle,
   CirclePlay,
@@ -13,12 +13,23 @@ import { api, errorMessage } from "./api";
 import { ASK_EVENT, ATTACH_EVENT, type AskDetail, type AttachDetail } from "./ask";
 import { logout, type User } from "./auth";
 import { Assistant } from "./chat/Chat";
-import { NAVIGATE_EVENT, UserContext, type PageId } from "./nav";
+import {
+  ACTIVITY_TABS,
+  isPage,
+  isPlainClick,
+  MONEY_TABS,
+  NAVIGATE_EVENT,
+  readRoute,
+  THREAD_ID,
+  upgradeLegacyLink,
+  UserContext,
+  type PageId,
+} from "./nav";
 import { Orb } from "./Orb";
 import { ActivityPage, type ActivityTab } from "./pages/Activity";
 import { MoneyPage, type MoneyTab } from "./pages/Money";
 import { RecapsPage } from "./pages/Recaps";
-import { SettingsPanel } from "./panels/Settings";
+import { SETTINGS_SECTIONS, SettingsPanel } from "./panels/Settings";
 import type { NotificationList, RecapList } from "./types";
 
 const NAV: Array<{ id: PageId; label: string; title: string; Icon: LucideIcon }> = [
@@ -32,9 +43,6 @@ const SETTINGS = { id: "settings" as const, label: "Settings", title: "Settings"
 const PAGES = [...NAV, SETTINGS];
 // Phones keep four areas and More; Chats lives in the conversation's own History.
 const TABBAR: PageId[] = ["ask", "money", "activity", "recaps", "settings"];
-
-const MONEY_TABS: MoneyTab[] = ["timeline", "accounts", "schedules", "goals", "people"];
-const ACTIVITY_TABS: ActivityTab[] = ["ledger", "imports", "inbox"];
 
 /** The 1180px edge is where the canvas leaves the side of the conversation for a sheet. */
 function useCompactViewport(): boolean {
@@ -50,51 +58,13 @@ function useCompactViewport(): boolean {
   return compact;
 }
 
-const THREAD_ID = /^[A-Za-z0-9_-]{1,120}$/;
-
 type OpenThreadDetail =
   | string
   | { threadId?: unknown; messageId?: unknown }
   | null;
 
-/**
- * Routes: #ask, #chats/<thread>/<message>, #money/<tab>, #activity/<tab>[/<import>], #recaps,
- * #settings/<section>. Older links keep working: #home and #home/<thread>/<message> open the
- * conversation, and #money/projection opens the timeline.
- */
-function readHash(): {
-  page: PageId;
-  money: MoneyTab;
-  activity: ActivityTab;
-  thread: string | null;
-  message: string | null;
-  importId: string | null;
-} {
-  const [rawPage, rawTab, rawMessage] = window.location.hash.slice(1).split("/");
-  const legacyHome = rawPage === "home";
-  const threadLike = Boolean(rawTab && THREAD_ID.test(rawTab));
-  let page: PageId = PAGES.some((item) => item.id === rawPage) ? (rawPage as PageId) : "ask";
-  if (legacyHome) page = threadLike ? "chats" : "ask";
-  const money = rawTab === "projection"
-    ? "timeline"
-    : MONEY_TABS.includes(rawTab as MoneyTab)
-      ? (rawTab as MoneyTab)
-      : "timeline";
-  const activity = ACTIVITY_TABS.includes(rawTab as ActivityTab)
-    ? (rawTab as ActivityTab)
-    : "ledger";
-  const thread = page === "chats" && threadLike ? rawTab : null;
-  const message =
-    thread && rawMessage && THREAD_ID.test(rawMessage) ? rawMessage : null;
-  const importId =
-    page === "activity" &&
-    activity === "imports" &&
-    rawMessage &&
-    THREAD_ID.test(rawMessage)
-      ? rawMessage
-      : null;
-  return { page, money, activity, thread, message, importId };
-}
+const sectionOf = (raw: string) =>
+  SETTINGS_SECTIONS.some((item) => item.id === raw) ? raw : "profile";
 
 function openThreadDetail(detail: OpenThreadDetail): {
   thread: string;
@@ -116,10 +86,11 @@ async function threadExists(threadId: string): Promise<boolean> {
 }
 
 export function Shell({ user, onSignedOut }: { user: User | null; onSignedOut: () => void }) {
-  const initial = readHash();
+  const initial = readRoute(window.location.pathname);
   const [page, setPage] = useState<PageId>(initial.page);
   const [moneyTab, setMoneyTab] = useState<MoneyTab>(initial.money);
   const [activityTab, setActivityTab] = useState<ActivityTab>(initial.activity);
+  const [settingsSection, setSettingsSection] = useState(() => sectionOf(initial.section));
   const [error, setError] = useState<string | null>(null);
   const [unread, setUnread] = useState(0);
   const [recapsNew, setRecapsNew] = useState(0);
@@ -137,60 +108,94 @@ export function Shell({ user, onSignedOut }: { user: User | null; onSignedOut: (
   const [focusSignal, setFocusSignal] = useState(0);
   const compact = useCompactViewport();
   const talking = page === "ask" || page === "chats";
+  const threadRef = useRef<string | undefined>(undefined);
+  const [thread, setThread] = useState<{ id?: string; title?: string }>({});
 
   const go = useCallback((next: PageId, sub?: string) => {
     setPage(next);
     if (!(next === "activity" && sub?.startsWith("imports/"))) {
       setFocusImportId(null);
     }
-    const hash = sub ? `${next}/${sub}` : next;
-    if (window.location.hash !== `#${hash}`) {
-      window.history.pushState(null, "", `#${hash}`);
+    const tail = sub ?? (next === "chats" ? threadRef.current : undefined);
+    const path = tail ? `/${next}/${tail}` : `/${next}`;
+    if (window.location.pathname !== path) {
+      window.history.pushState(null, "", path);
     }
   }, []);
 
-  useEffect(() => {
-    const onLocation = () => {
-      const next = readHash();
-      setPage(next.page);
-      setMoneyTab(next.money);
-      setActivityTab(next.activity);
-      setFocusImportId(next.importId);
-        if (next.thread) {
-        void threadExists(next.thread).then((exists) => {
-          setFocusThreadId(exists ? next.thread : null);
-          setFocusMessageId(exists ? next.message : null);
-        });
-      } else {
-        setFocusThreadId(null);
-        setFocusMessageId(null);
-      }
-    };
-    window.addEventListener("popstate", onLocation);
-    window.addEventListener("hashchange", onLocation);
-    return () => {
-      window.removeEventListener("popstate", onLocation);
-      window.removeEventListener("hashchange", onLocation);
-    };
+  // The open conversation is part of the Chats address, so Back, a reload, or a copied link
+  // reopens it.
+  const onThreadChange = useCallback((threadId: string | undefined, title: string | undefined) => {
+    const previous = threadRef.current;
+    threadRef.current = threadId;
+    setThread({ id: threadId, title });
+    const [, root, shown] = window.location.pathname.split("/");
+    if (root !== "chats" || shown === threadId) return;
+    // The address names a conversation that is still opening, so it stays.
+    if (shown && shown !== previous) return;
+    const path = threadId ? `/chats/${threadId}` : "/chats";
+    // Moving between saved conversations is a step Back undoes; bare /chats only learns which
+    // one opened.
+    if (shown && threadId) window.history.pushState(null, "", path);
+    else window.history.replaceState(null, "", path);
   }, []);
 
-  // A deep link such as #chats/cnv_… opens that conversation, but only when the thread really
-  // exists; otherwise the link falls back to the conversation list.
-  useEffect(() => {
-    const { thread, message } = readHash();
-    if (window.location.hash.startsWith("#home")) {
-      window.history.replaceState(null, "", thread ? `#chats/${thread}` : "#ask");
-    }
-    if (!thread) return;
+  // A link opens its conversation only when the thread exists; otherwise the address shows the
+  // one already open.
+  const focusLinkedThread = useCallback((path: string, thread: string, message: string | null) => {
     void threadExists(thread).then((exists) => {
-      if (exists) {
-        setFocusThreadId(thread);
-        setFocusMessageId(message);
-      } else {
-        window.history.replaceState(null, "", "#chats");
+      setFocusThreadId(exists ? thread : null);
+      setFocusMessageId(exists ? message : null);
+      if (!exists && window.location.pathname === path) {
+        const open = threadRef.current;
+        window.history.replaceState(null, "", open ? `/chats/${open}` : "/chats");
       }
     });
   }, []);
+
+  // Back, Forward, and in-app links all land here, so the view follows the address.
+  const syncFromUrl = useCallback(() => {
+    upgradeLegacyLink();
+    const path = window.location.pathname;
+    const next = readRoute(path);
+    setPage(next.page);
+    if (next.page === "money") setMoneyTab(next.money);
+    if (next.page === "activity") setActivityTab(next.activity);
+    if (next.page === "settings") setSettingsSection(sectionOf(next.section));
+    setFocusImportId(next.importId);
+    if (next.thread) {
+      focusLinkedThread(path, next.thread, next.message);
+    } else {
+      setFocusThreadId(null);
+      setFocusMessageId(null);
+    }
+  }, [focusLinkedThread]);
+
+  useEffect(() => {
+    const first = readRoute(window.location.pathname);
+    if (first.thread) focusLinkedThread(window.location.pathname, first.thread, first.message);
+    window.addEventListener("popstate", syncFromUrl);
+    return () => window.removeEventListener("popstate", syncFromUrl);
+  }, [focusLinkedThread, syncFromUrl]);
+
+  // In-app links change the view without a page load. The rail's links handle their own clicks.
+  useEffect(() => {
+    const onClick = (event: globalThis.MouseEvent) => {
+      if (event.defaultPrevented || !isPlainClick(event)) return;
+      const link = (event.target as Element | null)?.closest?.("a[href]");
+      if (!(link instanceof HTMLAnchorElement) || link.target || link.hasAttribute("download")) {
+        return;
+      }
+      const { origin, pathname } = window.location;
+      if (link.origin !== origin || !isPage(link.pathname.split("/")[1])) return;
+      if (link.hash && link.pathname === pathname) return;
+      event.preventDefault();
+      if (link.pathname !== pathname) window.history.pushState(null, "", link.pathname);
+      syncFromUrl();
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, [syncFromUrl]);
 
   useEffect(() => {
     const onOpenThread = (event: Event) => {
@@ -216,6 +221,9 @@ export function Shell({ user, onSignedOut }: { user: User | null; onSignedOut: (
       if (next === "money" && MONEY_TABS.includes(sub as MoneyTab)) setMoneyTab(sub as MoneyTab);
       if (next === "activity" && ACTIVITY_TABS.includes(sub as ActivityTab)) {
         setActivityTab(sub as ActivityTab);
+      }
+      if (next === "settings" && SETTINGS_SECTIONS.some((item) => item.id === sub)) {
+        setSettingsSection(sub as string);
       }
       go(next, sub);
     };
@@ -304,33 +312,58 @@ export function Shell({ user, onSignedOut }: { user: User | null; onSignedOut: (
     }
   }
 
-  function navigate(id: PageId) {
+  // Money, Activity, Settings, and Chats reopen where you left them.
+  const railSub = (id: PageId) =>
+    id === "money"
+      ? moneyTab
+      : id === "activity"
+        ? activityTab
+        : id === "settings"
+          ? settingsSection
+          : undefined;
+  function hrefFor(id: PageId): string {
+    const sub = railSub(id) ?? (id === "chats" ? thread.id : undefined);
+    return sub ? `/${id}/${sub}` : `/${id}`;
+  }
+
+  function navigate(event: MouseEvent, id: PageId) {
+    if (!isPlainClick(event)) return;
+    event.preventDefault();
     if (id === "ask") setNewChatSignal((value) => value + 1);
-    if (id === "money") go("money", moneyTab);
-    else if (id === "activity") go("activity", activityTab);
-    else go(id);
+    go(id, railSub(id));
     void refreshUnread();
     void refreshRecaps();
   }
 
   const current = PAGES.find((item) => item.id === page) ?? NAV[0];
+  const tab = page === "money" ? moneyTab : page === "activity" ? activityTab : "";
+  const viewTitle =
+    page === "chats"
+      ? thread.title
+      : page === "settings"
+        ? SETTINGS_SECTIONS.find((item) => item.id === settingsSection)?.label
+        : tab && tab[0].toUpperCase() + tab.slice(1);
+  // Each view's own title tells history entries and browser tabs apart.
+  useEffect(() => {
+    document.title = [viewTitle, current.title, "Arno"].filter(Boolean).join(" · ");
+  }, [viewTitle, current.title]);
 
   return (
     <UserContext.Provider value={user}>
       <div className="app" data-page={page}>
         <nav className="rail" aria-label="Primary" data-testid="primary-nav">
-          <button
-            type="button"
+          <a
+            href="/ask"
             className="rail-brand"
             aria-label="Arno, ask"
-            onClick={() => navigate("ask")}
+            onClick={(event) => navigate(event, "ask")}
           >
             <Orb size={38} />
-          </button>
+          </a>
           {NAV.map(({ id, label, Icon }) => (
-            <button
+            <a
               key={id}
-              type="button"
+              href={hrefFor(id)}
               className={page === id ? "rail-item on" : "rail-item"}
               aria-current={page === id ? "page" : undefined}
               aria-label={
@@ -340,7 +373,7 @@ export function Shell({ user, onSignedOut }: { user: User | null; onSignedOut: (
                     ? `${label}, ${recapsNew} new`
                     : label
               }
-              onClick={() => navigate(id)}
+              onClick={(event) => navigate(event, id)}
             >
               {id === "activity" && unread > 0 && (
                 <span className="rail-badge" aria-hidden="true">
@@ -354,17 +387,17 @@ export function Shell({ user, onSignedOut }: { user: User | null; onSignedOut: (
               )}
               <Icon size={21} strokeWidth={1.9} aria-hidden="true" />
               <span>{label}</span>
-            </button>
+            </a>
           ))}
-          <button
-            type="button"
+          <a
+            href={hrefFor("settings")}
             className={page === "settings" ? "rail-item rail-foot on" : "rail-item rail-foot"}
             aria-current={page === "settings" ? "page" : undefined}
-            onClick={() => navigate("settings")}
+            onClick={(event) => navigate(event, "settings")}
           >
             <Settings size={21} strokeWidth={1.9} aria-hidden="true" />
             <span>Settings</span>
-          </button>
+          </a>
         </nav>
 
         <div className="stage">
@@ -400,6 +433,7 @@ export function Shell({ user, onSignedOut }: { user: User | null; onSignedOut: (
               onConversationStarted={() => {
                 if (page === "ask") go("chats");
               }}
+              onThreadChange={onThreadChange}
               onActivity={() => void refreshUnread()}
             />
           </div>
@@ -431,7 +465,16 @@ export function Shell({ user, onSignedOut }: { user: User | null; onSignedOut: (
             />
           )}
           {page === "recaps" && <RecapsPage />}
-          {page === "settings" && <SettingsPanel onSignOut={() => void signOut()} />}
+          {page === "settings" && (
+            <SettingsPanel
+              section={settingsSection}
+              onSection={(next) => {
+                setSettingsSection(next);
+                go("settings", next);
+              }}
+              onSignOut={() => void signOut()}
+            />
+          )}
         </div>
 
         <nav className="tabbar" aria-label="Primary" data-testid="mobile-nav">
@@ -441,8 +484,8 @@ export function Shell({ user, onSignedOut }: { user: User | null; onSignedOut: (
             const label = id === "settings" ? "More" : item.label;
             return (
               <Fragment key={id}>
-                <button
-                  type="button"
+                <a
+                  href={hrefFor(id)}
                   className={on ? "tabbar-item on" : "tabbar-item"}
                   aria-current={on ? "page" : undefined}
                   aria-label={
@@ -452,7 +495,7 @@ export function Shell({ user, onSignedOut }: { user: User | null; onSignedOut: (
                         ? `Recaps, ${recapsNew} new`
                         : label
                   }
-                  onClick={() => navigate(id)}
+                  onClick={(event) => navigate(event, id)}
                 >
                   {id === "ask" ? (
                     <Orb size={24} />
@@ -462,7 +505,7 @@ export function Shell({ user, onSignedOut }: { user: User | null; onSignedOut: (
                   <span>{label}</span>
                   {id === "activity" && unread > 0 && <span className="tabbar-badge">{unread}</span>}
                   {id === "recaps" && recapsNew > 0 && <span className="tabbar-badge">{recapsNew}</span>}
-                </button>
+                </a>
               </Fragment>
             );
           })}

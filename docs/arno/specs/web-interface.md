@@ -1,6 +1,6 @@
 # Web interface
 
-This specification owns Arno's web navigation, hash routes, page layouts,
+This specification owns Arno's web navigation, routes, page layouts,
 responsive and state rules, and frontend stack; [`DESIGN.md`](../../../DESIGN.md) owns all visual
 design tokens, typography, color roles, and orb rules, and [`platform.md`](platform.md) owns the
 underlying API and authentication contracts.
@@ -16,25 +16,36 @@ phones, the rail collapses into a five-slot bottom tab bar (**Ask**, **Money**, 
 The conversation stays mounted while you browse other destinations, so an in-flight reply can
 continue streaming. Open a citation or interact with a result directly in the conversation.
 
-The following table lists every live route and alias handled by `web/src/Shell.tsx`,
-`web/src/pages/Recaps.tsx`, `web/src/panels/Settings.tsx`, and `web/src/App.tsx`:
+The following table lists every live route and alias. `web/src/nav.ts` reads the address,
+`web/src/Shell.tsx` passes each page its tab or section, `web/src/pages/Recaps.tsx` reads its own
+period id, and `web/src/App.tsx` shows the sign-in view:
 
 | Route | Destination and behavior |
 |---|---|
 | Sign-in view | Outside the shell whenever unauthenticated: a passphrase form when `ARNO_PASSPHRASE` is set, otherwise a note that access is through Tailscale |
-| `#ask` | Agent home: greeting, composer, starting questions, and noticed items |
-| `#chats`, `#chats/<thread>`, `#chats/<thread>/<message>` | Conversation list beside the thread in **Chat** or **Flow** view, jumping to a specific message when valid |
-| `#money/timeline` (alias `#money/projection`) | Ledger spending behind today joined with the Monte Carlo projection ahead |
-| `#money/accounts` | Account tiles grouped by liquid cash/bank, credit cards, loans, and holdings |
-| `#money/schedules` | Upcoming and recent schedule occurrences with payment matching evidence |
-| `#money/goals` | Goal progress rings and 365-day forecast completion dates |
-| `#money/people` | Split and lending balances grouped into owed-to-you, you-owe, and settled |
-| `#activity/ledger` | Paginated movement ledger, provenance drawer, and **Uncategorized** queue |
-| `#activity/imports`, `#activity/imports/<import_id>` | Statement upload, active import review, and paginated import history |
-| `#activity/inbox` | Notification inbox and scheduled-question management |
-| `#recaps`, `#recaps/<period_id>` | Daily, weekly, and monthly ledger-computed recap stories |
-| `#settings/<section>` | One of 10 settings sections (`profile`, `categories`, `notifications`, `questions`, `memory`, `history`, `diagnostics`, `backups`, `export`, `deletion`) |
-| `#home`, `#home/<thread>[/<message>]` | Legacy aliases redirected to `#ask` or `#chats/<thread>[/<message>]` |
+| `/ask`, `/` | Agent home: greeting, composer, starting questions, and noticed items |
+| `/chats`, `/chats/<thread>`, `/chats/<thread>/<message>` | Conversation list beside the thread in **Chat** or **Flow** view, jumping to a specific message when valid |
+| `/money/timeline` (alias `/money/projection`) | Ledger spending behind today joined with the Monte Carlo projection ahead |
+| `/money/accounts` | Account tiles grouped by liquid cash/bank, credit cards, loans, and holdings |
+| `/money/schedules` | Upcoming and recent schedule occurrences with payment matching evidence |
+| `/money/goals` | Goal progress rings and 365-day forecast completion dates |
+| `/money/people` | Split and lending balances grouped into owed-to-you, you-owe, and settled |
+| `/activity/ledger` | Paginated movement ledger, provenance drawer, and **Uncategorized** queue |
+| `/activity/imports`, `/activity/imports/<import_id>` | Statement upload, active import review, and paginated import history |
+| `/activity/inbox` | Notification inbox and scheduled-question management |
+| `/recaps`, `/recaps/<period_id>` | Daily, weekly, and monthly ledger-computed recap stories |
+| `/settings/<section>` | One of 10 settings sections (`profile`, `categories`, `notifications`, `questions`, `memory`, `history`, `diagnostics`, `backups`, `export`, `deletion`) |
+| `/#<route>`, `#home`, `#home/<thread>[/<message>]` | Links from before path routes: `/#<route>` moves to `/<route>`, `#home` to `/ask`, and `#home/<thread>[/<message>]` to `/chats/<thread>[/<message>]`. Only fragments that start with a page id or `home` move; other fragments stay as they are |
+
+The rail, the phone tab bar, and the app's own links are real links. A plain click changes the
+view without a page load; a click with cmd, ctrl, shift, or alt, or a middle click, keeps the
+browser's behavior, such as opening a new tab. Every move between pages, **Money** or **Activity**
+tabs, **Settings** sections, and saved conversations adds a history entry, so Back and Forward
+work. A bare `/chats` replaces its entry with the conversation it opens, and choosing a recap
+replaces the entry too. The page title names the view, such as "Accounts · Money · Arno". The API
+serves `index.html` for any path without a file extension outside `/api`, `/health`, and `/v1`,
+and the service worker serves its cached copy for navigations to app routes, so a deep path
+reloads even when the server is unreachable, as `/` does.
 
 ## Page specifications
 
@@ -76,7 +87,7 @@ loading and handling errors independently so a failing status check never hides 
 
 The following table lists the settings sections.
 
-| Group | Section (`#settings/<id>`) | Content and primary actions |
+| Group | Section (`/settings/<id>`) | Content and primary actions |
 |---|---|---|
 | Everyday | **Profile & floor** (`profile`) | Display name, financial floor (INR with client validation), currency, time zone, default horizon, and last model error summary |
 | Everyday | **Categories** (`categories`) | Review active and archived categories. Use **Ask** to change a category in chat, or manage merchant rules directly here. |

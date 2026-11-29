@@ -428,7 +428,7 @@ async def _home_safe(page: pw.Page, report: Report) -> dict[str, Any]:
 
 
 async def _open_home(page: pw.Page) -> None:
-    await page.locator(PRIMARY_NAV).get_by_role("button", name="Ask", exact=True).click()
+    await page.locator(PRIMARY_NAV).get_by_role("link", name="Ask", exact=True).click()
     await page.get_by_text("Ask me anything about your money.").wait_for(timeout=30_000)
 
 
@@ -522,7 +522,7 @@ async def _walkthrough(page: pw.Page, report: Report) -> None:
         await _assert_no_alert(page, report)
 
     async with Step(report, page, "open the notifications surface"):
-        await page.locator(PRIMARY_NAV).get_by_role("button", name=re.compile(r"^Activity")).click()
+        await page.locator(PRIMARY_NAV).get_by_role("link", name=re.compile(r"^Activity")).click()
         await page.get_by_role("tab", name=re.compile(r"^Inbox")).click()
         await page.get_by_role("heading", name="Activity", level=2).wait_for(timeout=30_000)
         await page.wait_for_timeout(750)
@@ -537,12 +537,12 @@ async def _walkthrough(page: pw.Page, report: Report) -> None:
             await rows.first.get_by_role(
                 "button", name=re.compile(r"^(Open in chat|Decide in chat|Review)$")
             ).click()
-            await page.wait_for_url(re.compile(r"#chats"), timeout=30_000)
-            opened = re.search(r"#chats/([A-Za-z0-9_-]+)", page.url)
+            await page.wait_for_url(re.compile(r"/chats"), timeout=30_000)
+            opened = re.search(r"/chats/([A-Za-z0-9_-]+)", page.url)
             if opened and not report.thread_id:
                 report.thread_id = opened.group(1)
             await report.shot(page, "notification-open")
-            await page.locator(PRIMARY_NAV).get_by_role("button", name="Ask", exact=True).click()
+            await page.locator(PRIMARY_NAV).get_by_role("link", name="Ask", exact=True).click()
             await page.get_by_text("Ask me anything about your money.").wait_for(timeout=30_000)
         else:
             report.note(
@@ -551,7 +551,7 @@ async def _walkthrough(page: pw.Page, report: Report) -> None:
         await _assert_no_alert(page, report)
 
     async with Step(report, page, "walk every Settings section"):
-        await page.locator(PRIMARY_NAV).get_by_role("button", name="Settings", exact=True).click()
+        await page.locator(PRIMARY_NAV).get_by_role("link", name="Settings", exact=True).click()
         nav = page.get_by_role("navigation", name="Settings sections")
         await nav.wait_for(timeout=30_000)
         labels = [_one_space(label) for label in await nav.get_by_role("link").all_inner_texts()]

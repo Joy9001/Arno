@@ -24,13 +24,13 @@ const TONE: Record<RecapPeriod["kind"], string> = {
   month: "mesh",
 };
 
-/** The open recap: the hash's id when it is listed, else the newest unopened one. */
+/** The open recap: the address's id when it is listed, else the newest unopened one. */
 function initialPeriod(periods: RecapPeriod[]): RecapPeriod {
-  const prefix = "#recaps/";
-  const hash = window.location.hash;
-  const fromHash = hash.startsWith(prefix) ? hash.slice(prefix.length) : "";
+  const prefix = "/recaps/";
+  const path = window.location.pathname;
+  const fromPath = path.startsWith(prefix) ? path.slice(prefix.length) : "";
   return (
-    periods.find((entry) => entry.id === fromHash) ??
+    periods.find((entry) => entry.id === fromPath) ??
     periods.find((entry) => entry.new) ??
     periods.find((entry) => entry.kind === "month") ??
     periods[0]
@@ -182,7 +182,7 @@ export function RecapStories({ periods: initial, inline = false, periodId }: { p
     setSelected(id);
     setIndex(0);
     setSheet(null);
-    if (!inline) window.history.replaceState(null, "", "#recaps/" + id);
+    if (!inline) window.history.replaceState(null, "", "/recaps/" + id);
   }
 
   function openRows(reference: { story: string; key: string | null }, title: string) {

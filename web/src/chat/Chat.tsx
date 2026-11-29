@@ -344,6 +344,8 @@ type AssistantProps = {
   listInline?: boolean;
   /** A reply started; Ask hands the conversation over to Chats. */
   onConversationStarted?: () => void;
+  /** The open conversation's saved id, or undefined for a new one. */
+  onThreadChange?: (threadId: string | undefined, title: string | undefined) => void;
 };
 
 export function Assistant(props: AssistantProps) {
@@ -502,6 +504,7 @@ function AssistantChat({
   newChatSignal,
   listInline,
   onConversationStarted,
+  onThreadChange,
 }: AssistantChatProps) {
   const queryRef = useRef("");
   const voice = useMemo(() => new VoiceAttachments(), []);
@@ -597,6 +600,7 @@ function AssistantChat({
         newChatSignal={newChatSignal}
         listInline={listInline}
         onConversationStarted={onConversationStarted}
+        onThreadChange={onThreadChange}
         onNew={() => {
           onActiveId(undefined);
           sessionStorage.removeItem(THREAD_STORAGE);
@@ -629,6 +633,7 @@ type ChatShellProps = {
   newChatSignal?: number;
   listInline?: boolean;
   onConversationStarted?: () => void;
+  onThreadChange?: (threadId: string | undefined, title: string | undefined) => void;
   onNew: () => void;
 };
 
@@ -655,6 +660,7 @@ function ChatShell({
   newChatSignal,
   listInline = false,
   onConversationStarted,
+  onThreadChange,
   onNew,
 }: ChatShellProps) {
   const aui = useAui();
@@ -680,6 +686,13 @@ function ChatShell({
   const messageCount = useAuiState((state) => state.thread.messages.length);
   const historyLoading = useAuiState((state) => state.thread.isLoading);
   const firstThreadId = useAuiState((state) => state.threads.threadIds[0]);
+  const savedThreadId = useAuiState((state) => state.threadListItem.remoteId);
+  const threadTitle = useAuiState((state) => state.threadListItem.title);
+  // Read from state: the runtime's onThreadIdChange missed the Chats auto-open switch.
+  useEffect(() => {
+    onThreadChange?.(savedThreadId, threadTitle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedThreadId, threadTitle]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [view, setView] = useState<"chat" | "flow">("chat");
   const [chatFocus, setChatFocus] = useState<string | null>(null);

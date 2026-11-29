@@ -3,7 +3,7 @@
 // TODO(completion-checklist): the share target is built and the worker handler is tested only by the build. Verify
 // a real GPay, PhonePe, or Paytm share into the installed PWA on Android.
 
-import { cleanupOutdatedCaches, precacheAndRoute } from "workbox-precaching";
+import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute } from "workbox-precaching";
 
 type WorkerScope = {
   skipWaiting(): void;
@@ -19,6 +19,8 @@ declare global {
 
 const worker = self as unknown as WorkerScope;
 
+// The Shell's page ids. Every app route is the same page as /.
+const APP_ROUTE = /^\/(ask|chats|money|activity|recaps|settings)(\/|$)/;
 const SHARE_CACHE = "arno-share";
 const SHARE_KEY = "/share-target/image";
 
@@ -40,6 +42,18 @@ worker.addEventListener("activate", (event: Event) => {
 worker.addEventListener("fetch", (event: Event) => {
   const request = event as FetchLike;
   const url = new URL(request.request.url);
+  // A reload of /chats/… opens from the cached app shell, as / does.
+  if (
+    request.request.mode === "navigate" &&
+    request.request.method === "GET" &&
+    url.origin === self.location.origin &&
+    APP_ROUTE.test(url.pathname)
+  ) {
+    request.respondWith(
+      matchPrecache("/index.html").then((shell) => shell ?? fetch(request.request)),
+    );
+    return;
+  }
   if (
     request.request.method !== "POST" ||
     url.origin !== self.location.origin ||

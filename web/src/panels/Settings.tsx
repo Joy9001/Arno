@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { AlertDialog } from "radix-ui";
 import {
@@ -30,7 +30,6 @@ import {
 import { motion, useReducedMotion } from "motion/react";
 import { api, errorMessage } from "../api";
 import { askAgent } from "../ask";
-import { NAVIGATE_EVENT } from "../nav";
 import { RuntimeInfo } from "./RuntimeInfo";
 import { ActivityPager } from "./ActivityPager";
 import type { Preference, PreferenceList } from "../chat/types";
@@ -78,47 +77,10 @@ const SECTION_GROUPS: Array<{
   },
 ];
 
-const SECTIONS = SECTION_GROUPS.flatMap((group) => group.items);
+export const SETTINGS_SECTIONS = SECTION_GROUPS.flatMap((group) => group.items);
 const RULE_PAGE_SIZE = 25;
 const MEMORY_PAGE_SIZE = 10;
 const QUESTION_PAGE_SIZE = 10;
-
-function sectionFromHash(): string {
-  const [rawPage, rawTab] = window.location.hash.slice(1).split("/");
-  return rawPage === "settings" && SECTIONS.some((item) => item.id === rawTab)
-    ? rawTab
-    : "profile";
-}
-
-function useHashSection(): [string, (next: string) => void] {
-  const [section, setSection] = useState(sectionFromHash);
-
-  useEffect(() => {
-    const sync = () => setSection(sectionFromHash());
-    // goTo() pushes the hash without a popstate event, so the rail's job link needs this.
-    const onNavigate = (event: Event) => {
-      const detail = (event as CustomEvent<{ page?: string }>).detail;
-      if (detail?.page === "settings") sync();
-    };
-    window.addEventListener("hashchange", sync);
-    window.addEventListener("popstate", sync);
-    window.addEventListener(NAVIGATE_EVENT, onNavigate);
-    return () => {
-      window.removeEventListener("hashchange", sync);
-      window.removeEventListener("popstate", sync);
-      window.removeEventListener(NAVIGATE_EVENT, onNavigate);
-    };
-  }, []);
-
-  function choose(next: string) {
-    setSection(next);
-    if (window.location.hash.startsWith("#settings")) {
-      window.history.pushState(null, "", `#settings/${next}`);
-    }
-  }
-
-  return [section, choose];
-}
 
 function SettingsSection({
   id,
@@ -1318,8 +1280,16 @@ function MemoryCard({ data, onChanged }: { data: PreferenceList; onChanged: () =
   </div>;
 }
 
-export function SettingsPanel({ onSignOut }: { onSignOut: () => void }) {
-  const [section, chooseSection] = useHashSection();
+/** Shell reads the section from the address and moves the address when it changes. */
+export function SettingsPanel({
+  section,
+  onSection,
+  onSignOut,
+}: {
+  section: string;
+  onSection: (next: string) => void;
+  onSignOut: () => void;
+}) {
   const settings = useApi<SettingsPayload>("/api/settings");
   const tree = useApi<CategoryTree>("/api/categories");
   const backup = useApi<BackupStatus>("/api/backup/status");
@@ -1369,9 +1339,9 @@ export function SettingsPanel({ onSignOut }: { onSignOut: () => void }) {
               {group.items.map(({ id, label, Icon }) => (
                 <a
                   key={id}
-                  href={`#settings/${id}`}
+                  href={`/settings/${id}`}
                   className="stg-nav-link"
-                  aria-current={section === id ? "location" : undefined}
+                  aria-current={section === id ? "page" : undefined}
                 >
                   <Icon size={15} strokeWidth={1.7} aria-hidden="true" />
                   <span>{label}</span>
@@ -1387,7 +1357,7 @@ export function SettingsPanel({ onSignOut }: { onSignOut: () => void }) {
             <select
               id="stg-section-select"
               value={section}
-              onChange={(event) => chooseSection(event.target.value)}
+              onChange={(event) => onSection(event.target.value)}
             >
               {SECTION_GROUPS.map((group) => (
                 <optgroup key={group.label} label={group.label}>

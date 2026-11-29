@@ -437,7 +437,7 @@ export function ProjectionSummary({ payload }: { payload: ProjectionPayload }) {
           ) : (
             <>
               <span className="badge muted">No floor set</span>{" "}
-              <a className="inline-link" href="#settings/profile">
+              <a className="inline-link" href="/settings/profile">
                 Set a floor
               </a>
             </>

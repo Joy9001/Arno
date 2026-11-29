@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SettingsPanel } from "./Settings";
 
-afterEach(() => { vi.unstubAllGlobals(); window.location.hash = ""; });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 it("adds, promotes, and deletes merchant rules without changing match semantics", async () => {
   const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -15,8 +15,7 @@ it("adds, promotes, and deletes merchant rules without changing match semantics"
     return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   });
   vi.stubGlobal("fetch", fetchMock);
-  window.location.hash = "#settings/categories";
-  render(<SettingsPanel onSignOut={() => {}} />);
+  render(<SettingsPanel section="categories" onSection={() => {}} onSignOut={() => {}} />);
   fireEvent.click(await screen.findByRole("button", { name: "Save as your rule" }));
   await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === "/api/category-rules" && init?.method === "POST")).toBe(true));
   const promote = fetchMock.mock.calls.find(([url, init]) => url === "/api/category-rules" && init?.method === "POST");
