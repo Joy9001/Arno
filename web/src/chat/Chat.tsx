@@ -734,9 +734,12 @@ function ChatShell({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newChatSignal]);
 
-  // Chats opens on the latest conversation rather than an empty one.
+  // Chats opens on the latest conversation rather than an empty one, unless the empty one
+  // holds a question carried in from a data page.
   useEffect(() => {
     if (!listInline || messageCount > 0 || historyLoading || !firstThreadId) return;
+    const draft = aui.composer.getState();
+    if (seed || attachments || draft.text || draft.attachments.length) return;
     aui.threads.switchToThread(firstThreadId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listInline, firstThreadId]);
