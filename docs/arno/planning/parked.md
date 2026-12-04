@@ -1,37 +1,36 @@
 # Parked features
 
-This document owns features kept deliberately out of Arno's scope behind [`plan.md`](../plan.md)
-§2, each with its rationale, future shape, and revisit trigger; see
-the [archived capability catalog](../../archive/planning-2026-11/capability-catalog.md) for older
+This document owns features kept deliberately out of Arno's active scope behind
+[`plan.md`](../plan.md) §2 and [`product-spec.md`](product-spec.md), each with its rationale,
+future shape, and revisit trigger; see the
+[archived capability catalog](../../archive/planning-2026-11/capability-catalog.md) for older
 unbuilt proposals.
 
+Several items formerly parked here—Desktop and Mobile apps, Google Workspace integration,
+Investments/CAS/Broker MCP, Tax engine, Locale packs, Notes/Tasks, Browser MCP, and MCP
+client/server—were promoted into `v1.0–v1.2` in [`product-spec.md`](product-spec.md) and
+[`plan.md`](../plan.md).
+
 _Parked_ does not mean rejected: every entry names the condition under which it returns. Moving an
-item out of this file requires a `plan.md` decision that passes the weight rules in
+item out of this file requires a `plan.md` decision that passes the problem-statement guardrails in
 [`AGENTS.md`](../../../AGENTS.md); nothing is built directly from here.
 
 ---
 
 ## Surfaces
 
-### Chat-app integrations: Signal, Telegram, WhatsApp
+### Chat-app bridges (Telegram, Signal, WhatsApp)
 
-**Why parked:** The web app is the primary surface. Any messaging bridge is a client of the same
-chat API and requires no architectural preparation ahead of time.
+**Why parked:** Daily mobile capture and alerts use the Arno Web PWA until the native Mobile App
+ships in v1.2, avoiding third-party messaging onboarding friction and privacy/ban tradeoffs
+(Telegram Bot API chats are not end-to-end encrypted, and unofficial personal WhatsApp bridges
+risk permanent account bans).
 
-**Future shape:** A thin adapter per app that forwards messages to `/api/chat` and collapses the
-stream into one reply—or exposes Arno's read tools over MCP so Hermes or OpenClaw acts as the
-bridge
-([personal-agent platforms research](../../research/personal-agent-platforms-2026-09-23.md#5-could-hermes-or-openclaw-be-fin-agent)).
-Signal is the privacy-preserving choice; Telegram bot chats are not end-to-end encrypted.
+**Future shape:** Opt-in official adapters or share-sheet integrations that forward messages to
+the unified backend API without compromising account safety.
 
-**Trigger:** Logging in the PWA proves measurably slower than texting in daily use.
-
-### Native Android app
-
-**Why parked:** The PWA covers chat, voice capture, camera, and the Android share sheet.
-
-**Trigger:** Daily use requires a capability the PWA lacks, such as SMS access or home-screen
-widgets. The REST API and chat stream already serve as the client contract.
+**Trigger:** Users demonstrate a concrete daily need for third-party messaging capture after trying
+the Web PWA and native Mobile App.
 
 ### Real-time voice conversation
 
@@ -51,10 +50,11 @@ editing path reduces code. Imports and settings remain directly editable.
 
 ## Capture
 
-### SMS and email autocapture
+### SMS autocapture
 
-**Why parked:** Chat, voice notes, photos, and bank statements cover capture without parsing noisy
-SMS alerts. Open-source Android SMS-to-webhook forwarders exist if this returns.
+**Why parked:** On-demand and scheduled Gmail extraction (`P1`), Web PWA capture, photos, and
+bank statements cover transaction capture without parsing noisy Android SMS alerts. Open-source
+SMS-to-webhook forwarders or native Mobile capture remain options if needed later.
 
 **Trigger:** Statement reconciliation repeatedly reveals a large share of unlogged transactions
 whose omission makes affordability verdicts wrong.
@@ -77,61 +77,30 @@ arise regularly and cannot be answered from whole-receipt totals.
 
 ## Money features
 
-### Net worth from investment statements
+### Multi-currency accounts
 
-A _Consolidated Account Statement_ (_CAS_) lists every mutual fund and demat holding in one PDF.
-_Net asset value_ (_NAV_) is a mutual fund's daily unit price.
+**Why parked:** Each Arno instance uses one configurable home currency in v1.0 (`INR` first), and
+foreign purchases are recorded at the charged home-currency amount. Holding balances in multiple
+foreign currencies requires FX rate sourcing, historical valuation, and unrealized FX accounting.
 
-**Why parked:** The owner holds no investments, leaving no real records to build or validate
-against. Asset accounts with manually updated balances remain in the product.
+**Trigger:** The owner holds active foreign-currency accounts or earns recurring foreign-currency
+income that must be tracked natively alongside home-currency balances.
 
-**Future shape:** CAS PDF parsed via `casparser` into `holdings` rows on asset accounts, nightly
-AMFI daily NAV revaluation, daily `net_worth_snapshots`, and net worth surfaced in financial
-context and recaps.
+### Multiuser households and family accounts
 
-**Trigger:** The owner holds investments for about three months.
+**Why parked:** Arno serves one user per instance across all of their accounts, money, and life
+context. Ownership touches every table and permission boundary, so adding household roles upfront
+slows down single-user polish.
 
-### Broker APIs such as Zerodha Kite Personal
-
-**Why parked:** Monthly CAS covers holdings across every broker, and AMFI NAV covers mutual fund
-valuations. Kite Personal is Zerodha-only and requires a daily login token.
-
-**Trigger:** Net worth tracking returns and holdings must be fresher than a monthly CAS.
-
-### Tax engine
-
-**Why parked:** Salary TDS covers the owner's tax situation. An India tax engine must implement the
-Income-tax Act, 2025 (in force from April 1, 2026).
-
-**Trigger:** Freelance income appears (making advance-tax dates material), or self-hosters request
-it.
+**Trigger:** Real demand arises from users wanting to manage shared family or household accounts in
+one Arno instance.
 
 ### Category budgets
 
 **Why parked:** The projection engine, safe-to-spend figure, and spending baselines answer
 `"Am I overspending?"` without rigid category caps.
 
-**Trigger:** The owner repeatedly asks `"How much is left for dining this month?"`.
-
-### Multicurrency
-
-**Why parked:** Each Arno instance uses one base currency.
-
-**Trigger:** The owner holds a foreign-currency account or earns foreign-currency income.
-
-### Multiuser households
-
-**Why parked:** Each Arno instance serves one user.
-
-**Trigger:** A self-hoster needs partner-shared finances in one instance. Because ownership touches
-every table, this is the costliest schema change to introduce.
-
-### Projection for each account
-
-**Why parked:** The projection engine pools liquid accounts into one spendable total.
-
-**Trigger:** An autodebit fails because money sat in the wrong account despite sufficient total
-cash.
+**Trigger:** Users repeatedly ask `"How much is left for dining this month?"`.
 
 ---
 
@@ -180,21 +149,39 @@ recovery codes, and login rate limiting alongside the existing security headers.
 
 **Trigger:** A user requires access without Tailscale.
 
+### Non-Google mail and calendar suites (Microsoft 365 and universal IMAP/CalDAV)
+
+**Why parked:** v1.0.0 builds first-class Google Workspace integration (`gws`/`gcloud` + Google
+Workspace MCP) rather than maintaining a universal IMAP/CalDAV fallback upfront. Users on other
+stacks can attach custom MCP servers via `BYO-MCP` in the meantime.
+
+**Trigger:** v1.0–v1.2 ship and users request first-class Microsoft 365 or other major suite
+connectors.
+
+### Shared verified Google OAuth client (CASA Tier-2)
+
+**Why parked:** Personal BYOC via `gws`/`gcloud` keeps OAuth credentials in each user's own
+personal Google Cloud project, avoiding the annual \$500–\$4,500+ CASA Tier-2 lab audit and
+keeping client secrets out of the open-source repository.
+
+**Trigger:** Distribution requirements call for a centrally verified shared Google OAuth client.
+
+### Granular per-entity PII scrubbing controls
+
+**Why parked:** v1.0 ships a simple master ON/OFF toggle for the Reversible PII Vault (ON by
+default for cloud LLMs, OFF for local setups) to avoid settings bloat.
+
+**Trigger:** Users request per-entity or per-provider scrubbing rules after using the ON/OFF
+toggle.
+
 ### Encryption inside the database
 
 **Why parked:** Host disk encryption protects against a stolen drive, and restic encrypts backups.
-Community PostgreSQL provides no built-in transparent data encryption.
+Community PostgreSQL provides no built-in transparent data encryption. (SQLite + SQLCipher
+remains an option if evaluated in the Architecture Design Review for Desktop distribution.)
 
 **Trigger:** Deploying Arno on a third-party VPS where the hosting provider can inspect the running
-disk.
-
-### Locale-pack interface
-
-**Why parked:** India is the sole supported locale; designing a plugin interface around one
-implementation is premature. Because India-specific code lives in `src/arno/india/`, extracting an
-interface later is mechanical.
-
-**Trigger:** A contributor implements a second country's locale pack.
+disk, or adopting an embedded local database in the Architecture Design Review.
 
 ### arm64 images
 
@@ -229,34 +216,15 @@ unchanged.
 **Trigger:** Arno needs a second worker process, or edge cases in the custom loop start costing
 maintenance time.
 
-### MCP server
+### Direct Claude Agent SDK consumer-subscription runtime
 
-**Why parked:** The web app and REST API cover single-user access. Exposing Arno over MCP adds
-a token authentication scheme and sends ledger data to whatever external model the MCP client
-runs, bypassing the confirm cards and the rule that every figure comes from a tool.
+**Why parked:** Anthropic prohibits and server-side blocks consumer Claude Free/Pro/Max/Ultra
+OAuth tokens in third-party apps. Instead, Arno exposes a local Arno MCP server so Claude
+Pro/Max subscribers can connect official Claude Desktop or Claude Web clients directly with zero
+ban risk.
 
-**Future shape:** A read-only MCP adapter over `src/arno/tools/` (matching architecture rule 3 in
-`plan.md` §4), reachable over the tailnet only, authenticated with a scoped, expiring, revocable
-token issued from **Settings**
-([`C31`](../../archive/planning-2026-11/capability-catalog.md#c31-arno-as-an-mcp-server)).
-
-**Trigger:** The owner needs Arno's ledger and affordability answers inside another desktop
-assistant or agent.
-
----
-
-## Agent
-
-### Direct Claude Agent SDK subscription runtime
-
-**Why parked:** Official Agent SDK subscription access runs its own agent loop, authentication,
-tools, and sessions, requiring a separate architecture. Plan-funded Console API credits already
-work with the native Anthropic adapter
-([`cost-tracking.md`](../specs/cost-tracking.md)).
-
-**Trigger:** API-credit access fails a concrete owner need and an official SDK integration can
-preserve Arno's tool permissions, persistent state, tracing, and spend-budget contract without
-token extraction or client impersonation.
+**Trigger:** Anthropic introduces an official third-party subscription plan-sharing OAuth protocol
+analogous to OpenAI's `Sign in with ChatGPT`.
 
 ### Hidden memory extraction and semantic search (mem0-style)
 

@@ -8,129 +8,95 @@ web
 
 ## Users
 
-One person per instance: the self-hoster who runs their own copy and wants their whole financial
-picture in one place. There are no household accounts and no roles.
+One person per instance: a technical, privacy-minded self-hoster in India who runs their own copy
+and wants their complete financial picture in one place. Family and household accounts stay
+deferred.
 
-Daily use happens on the phone, through the installed PWA, for chat, photo and voice capture, and
-the inbox. Statement imports, settings, and long review sessions happen in a desktop browser.
-
-Arno is India-first:
-
-- Rupee amounts with lakh and crore grouping.
-- Indian bank statements and UPI-heavy spending.
-- Chat in English, Hindi, or Hinglish.
-
-No second country is supported.
+Daily use runs on the phone through the installed web app (PWA) for chat, photo, and voice
+capture, and for checking the inbox. Statement imports, settings, and longer review sessions run
+in a desktop browser. Chat supports English, Hindi, and Hinglish.
 
 ## Product Purpose
 
-Arno holds the whole financial picture: accounts, cards, obligations, goals, and the people you
-owe or who owe you. It answers any question the data supports, including whether you can afford
-something and what it would cost you.
+Arno holds your accounts, cards, obligations, goals, and the people you owe or who owe you, and
+answers any question the ledger supports—including whether you can afford a purchase and what it
+costs.
 
-It exists so its owner can stop doing mental math and stop maintaining a spreadsheet. Success is
-four weeks of daily use without falling back to either, and someone else installing it from the
-docs alone.
+It exists so its owner can stop doing mental math and stop maintaining a spreadsheet. The target
+end-state product specification (`P1–P11`) lives in
+[`docs/arno/planning/product-spec.md`](docs/arno/planning/product-spec.md).
 
 ## Positioning
 
-Arno is a private, self-hosted, single-user finance agent, not a cloud aggregation app. Three
-things set it apart, and a neighbor could copy the chat interface but not truthfully claim all
-three:
+Three properties set the current `v0.5.0` release apart together:
 
-- **Your data never leaves your machine** except for model calls, web searches and fetches,
-  backups, and optional notifications.
-- **Every verdict is computed in code, with a stated probability.** Affordability comes from a
-  seeded projection over a double-entry ledger, never from the model's guess.
-- **Every figure is traceable to a query, a projection, or a script it ran.** Citations link
-  answers to web sources and ledger rows.
+- **User-owned local data:** Data stays on hardware you control, except for configured model
+  calls, web searches and fetches, encrypted off-site backups, and optional webhook notifications.
+- **Code-computed affordability verdicts:** Every affordability verdict comes from a seeded
+  projection over a double-entry ledger, never from a model guess.
+- **Traceable figures:** Every figure in an answer links back to the query, projection, or
+  sandboxed script that produced it.
 
 ## Operating Context
 
-- **Hosting:** Docker Compose on hardware the owner controls (a laptop, mini PC, or VPS), reached
-  over a private Tailscale network and never the public internet.
-- **Sign-in:** Tailscale identity or an optional passphrase cookie. Admin commands run on the host,
-  not over HTTP.
-- **State:** PostgreSQL holds everything: the ledger, plan, people, categorization, settings, and
-  conversations. A daily `pg_dump` piped into restic runs inside the API, and `arno restore`
-  restores it.
-- **Capture:** chat, voice notes, and photos (receipts and UPI screenshots) cover daily spending.
-  Monthly statement imports reconcile what daily capture missed.
-- **Interface:** the web app is agent-first. Its money and activity panels mostly read. Writes go
-  through chat with undo, and imports, schedules, corrections, and settings are the editable
-  screens.
-- **Proactive help:** an inbox in the app, with an optional webhook for phone alerts.
-- **Local option:** a local model and local tracing are optional Compose profiles for owners who
-  want nothing to leave the machine.
+- **Hosting and access:** Self-hosted via Docker Compose behind a private Tailscale network (or
+  passphrase cookie), never exposed to the public internet. You pay your own model provider or run
+  an optional local model.
+- **Capture:** Chat, push-to-talk voice notes, and receipt/UPI photos cover daily spending;
+  monthly statement imports reconcile missed rows through a review screen.
+- **Interface and alerts:** Agent-first web app with read-mostly money and activity panels,
+  inline undo cards for writes, confirm cards for wide edits or settings changes, and an inbox
+  with optional webhook alerts.
 
 ## Capabilities and Constraints
 
-What's built:
+Built today in `v0.5.0`:
 
-- **Ledger:** multiple accounts with credit-card cycles; fixed and variable income; obligations,
-  EMIs, subscriptions, and card installments; goals with deadlines; and a floor the projection
-  must not cross.
-- **People and assets:** splits with people, and asset accounts updated by hand.
-- **Categories and memory:** learned merchant-to-category rules, and agent memory you can edit.
-- **Answers:** searchable threads; probabilistic projection and affordability verdicts with
-  citations; and web search and fetch for outside facts.
-- **Input:** statement import with review; photo and voice capture; and a sandbox for analysis
-  scripts.
-- **Proactive help:** a weekly briefing and other scheduled read-only questions, reminders,
-  nightly risk checks, and recurring-payment detection.
-- **Export:** JSON or CSV from the app or the CLI, and a SQL dump from the CLI.
+- **Ledger:** Multiple accounts with credit-card cycles, fixed and variable income, obligations,
+  EMIs, subscriptions, card installments, goals with deadlines, a minimum balance floor, people
+  splits, and hand-updated asset balances.
+- **Categories, memory, and answers:** Learned merchant-to-category rules, editable agent memory,
+  searchable threads, probabilistic projection and affordability verdicts with citations, web search
+  and fetch, and an isolated Python sandbox.
+- **Import, proactive watch, and export:** Balance-verified statement import with review, photo and
+  voice capture, scheduled read-only questions, reminders, nightly risk checks, recurring-payment
+  detection, and JSON/CSV/SQL export.
 
-Durable constraints:
+Durable constraints and boundaries:
 
-- One user per instance. Multi-user households are out.
-- India is the only country implemented, and country-specific code lives in `src/arno/india/`.
-- The UI is English-only. Chat replies in English by default and switches to the user's language,
-  or mix such as Hinglish, only when they write in it.
-- Writes land immediately with undo. Three kinds of write ask first: statement imports go through
-  a review card, and wide corrections, archiving, and settings changes each take one confirm tap.
-- The instance is private-network only, with no analytics, public hosting, or third-party
-  telemetry.
-- Arno is open source under MIT, with no GPL, AGPL, SSPL, or Elastic code in the shipped image.
-- Parked until a revisit trigger in [`parked.md`](docs/arno/planning/parked.md) fires:
-  - Platforms: a native Android app, public-internet access, and arm64 images.
-  - Scope: multiple currencies or users, editable panels, and a locale-pack interface.
-  - Investments and tax: net worth from investment statements, broker APIs, and a tax engine.
-  - Other: budgets and SMS and email autocapture.
+- **Never:** Move money silently, collect statement passwords in chat, recommend investments or
+  financial products, or send analytics/telemetry.
+- **Target expansion and parked scope:** Unbuilt target capabilities (`P1–P11`) live in
+  [`docs/arno/planning/product-spec.md`](docs/arno/planning/product-spec.md); release phasing
+  lives in [`docs/arno/plan.md`](docs/arno/plan.md); and deferred items live in
+  [`docs/arno/planning/parked.md`](docs/arno/planning/parked.md).
 
 ## Brand Commitments
 
-- The name is **Arno**, and the license is **MIT**.
-- The interface is agent-first and expressive. The agent is a living iridescent orb, and answers
-  land as bold verdict cards; money is what the agent works on. It is dark, with lime for actions
-  and verdicts and cobalt for the user's voice. The computed receipt (verdict, probability, and the
-  rows behind it) stays the signature surface. [`DESIGN.md`](DESIGN.md) holds the system.
-- The product speaks plainly and precisely, in facts, tradeoffs, and measured results, with no
-  hype and no invented proof.
-- Chat replies render links as plain text, and external images never load.
+- **Name:** Arno · **License:** MIT.
+- **Voice:** Plain, precise, and direct—stating facts, tradeoffs, and measured results with no hype
+  and no invented proof. Visual tokens and palettes live in [`DESIGN.md`](DESIGN.md).
 
 ## Evidence on Hand
 
-- `arno demo seed` builds a deterministic synthetic persona for demos and evals.
-- `evals/` holds the pydantic_evals suite and the demo-persona dataset.
-
-Future work must not fabricate what doesn't exist:
-
-- No real 12-month statement backfill on this machine.
-- No published forecast backtest or affordability benchmark.
-- No customer testimonials, logos, press, case studies, or usage benchmarks.
-- No pricing or hosted-service claims: the product is self-hosted and MIT licensed.
+- `arno demo seed` builds a deterministic synthetic persona; `evals/` holds the `pydantic_evals`
+  suite; and
+  [Urban India Salaried Financial Friction](docs/research/Urban%20India%20Salaried%20Financial%20Friction.md)
+  provides independent field-study reference points (not product proof).
+- Future work must never fabricate unmeasured benchmarks, live backtests, or user testimonials.
 
 ## Product Principles
 
-1. **Code computes; the model explains.** No number is stated without a traceable source.
-2. **The complete picture beats feature breadth.** One record for each real money movement, and
-   one ledger for accounts, cards, obligations, goals, and people.
-3. **Built for one person's money, not a bank's.** Every part is sized for one user on one machine.
-   A feature earns its place by changing an answer you rely on, not by matching what larger
-   products ship.
-4. **Private by default.** Self-hosted, single-user, private network, no analytics, and no hidden
-   data paths.
-5. **Never move money; never give advice.** Arno records, models, and explains tradeoffs, and
-   never recommends investments or products. The owner acts.
-6. **State uncertainty honestly.** Probabilities, data quality, and measured error are part of the
-   answer, and "no data" beats an invention.
+1. **Code computes; the model explains.** Every figure traces to a verified source.
+2. **The complete picture beats feature breadth.** One ledger for accounts, cards, obligations,
+   goals, and people.
+3. **Built for one person's money.** Features earn their place by changing an answer you rely on.
+4. **Private by default.** Self-hosted, private network, no analytics, and no hidden data paths.
+5. **State uncertainty honestly.** Probabilities, data age, and measured error belong in the
+   answer.
+
+## Accessibility & Inclusion
+
+- **Languages:** English UI with chat in English, Hindi, or Hinglish.
+- **Input modes:** Text, push-to-talk voice notes, and receipt/statement photos.
+- **Usability:** Plain-language explanations alongside keyboard-accessible web navigation.

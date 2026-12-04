@@ -1,16 +1,22 @@
 # Guidance for agents
 
-Arno is a single-user, self-hosted, India-first personal finance agent. It runs as one FastAPI
-process over one PostgreSQL 18 database, with a PydanticAI agent working through plain-Python
-tools. The API also serves the Vite web app from `web/dist`. This file is the contract for every
-change; [`README.md`](README.md) covers install and operations.
+Arno is a 100% free, MIT-licensed open-source, conversation-first, autonomous personal finance
+agent integrated with daily life. The v0.5.0 prototype runs as one FastAPI process over one
+PostgreSQL 18 database, with a PydanticAI agent working through plain-Python tools and serving
+the Vite web app from `web/dist`. Nothing in v0.5.0 is written in stone—replace or refactor
+existing code whenever a simpler, better solution moves Arno closer to the locked vision without
+adding complexity. This file is the contract for every change; [`README.md`](README.md) covers
+install and operations.
 
 Read before you work:
 
 - [`LEARNINGS.md`](LEARNINGS.md), before you propose a design, a plan change, or a dependency.
-- [`PRODUCT.md`](PRODUCT.md) for scope, and [`DESIGN.md`](DESIGN.md) before any web change.
-- [`docs/arno/plan.md`](docs/arno/plan.md), which owns decisions and wins any conflict between
-  docs. The weight rules below still bind changes to it.
+- [`PRODUCT.md`](PRODUCT.md) for today's built `v0.5.0` product snapshot, and
+  [`docs/arno/planning/product-spec.md`](docs/arno/planning/product-spec.md) for the target
+  end-state product specification (`P1–P11`).
+- [`DESIGN.md`](DESIGN.md) before any web change.
+- [`docs/arno/plan.md`](docs/arno/plan.md), which owns active engineering/product decisions and
+  wins any conflict between docs.
 - The owning spec, found through [`docs/README.md`](docs/README.md), before you change an area.
 
 `docs/archive/` is superseded. `docs/research/` describes the outside world and never sets a
@@ -18,30 +24,25 @@ requirement.
 
 ## Size every change to one user
 
-Arno serves one person: 100–500 movements a month, about 60,000 rows over ten years, 3–5
-statements a month, and one chat at a time. Throughput never justifies machinery here; only
-correctness does.
+Arno serves one person per instance (family and household accounts stay deferred until real
+demand arises). Complexity must always be justified by real user problems, never speculation.
 
 - **Reach for, in order:** deleting something, reusing what exists, a built-in of an installed
   dependency, plain code. A new dependency comes last.
-- **Today's weight is a ratchet:**
-  - 3 always-on services (`db`, `api`, `sandbox`) plus 2 profiles (`obs`, `local-llm`).
-  - 26 tables, 5 views, and 4 roles.
-  - 9 agent tools plus `web_search` and `web_fetch`.
-  - 8 stylesheets.
-  - 23 API Python, 8 sandbox Python, and 25 web runtime dependencies.
-
-  To raise a count, the change must name the simplest alternative and why it fails *for one user*,
-  get the owner's explicit yes, and update the count here.
+- **Problem-statement gate:** Every new table, tool, connector, service, or dependency must trace
+  directly to a named Problem Statement (`P1–P11`) in
+  [`docs/arno/planning/product-spec.md`](docs/arno/planning/product-spec.md).
 - **"Industry practice", "production-grade", "future scale", and "the survey recommends" are not
-  reasons.** Name the failure this instance would have without the addition.
+  reasons.** Name the concrete problem statement or failure this addition solves.
 - **Plans pass the same gate as code.** A milestone item, spec section, or catalog promotion that
-  adds weight needs the same justification and yes.
+  adds complexity needs the same problem-statement justification.
 - **Every option table has a "don't build it" row and a "plain code" row,** each with its real
   cost. A comparison of libraries alone isn't a design.
 - **"Is X necessary?" is a deletion question.** Answer with what can go before what to optimize.
 - **No stopgaps, and nothing built ahead of need.** Fix the cause with the smallest change that
   fully solves today's problem. A layer, seam, option, or abstraction with one caller is a cost.
+- **v0.5.0 is an evolvable prototype.** Replace existing code when a cleaner, simpler solution
+  advances the locked end goal without adding complexity.
 - **Don't guard against model failures nobody has seen.** The target is a frontier model. A
   checker, retry layer, or prompt ban needs a failing eval or a real trace behind it.
 
@@ -59,20 +60,24 @@ necessary, not sufficient. When you delegate, read the diffstat yourself.
 [`plan.md` §4](docs/arno/plan.md#architecture-rules) is the source.
 
 1. **The model decides what to compute; code computes it.** Every figure the agent states comes
-   from `run_query`, `project`, or `run_python` output. Nothing checks the reply afterward: the
-   prompt and `evals/cases.py` carry this rule. Affordability verdicts come only from the engine.
-2. **Lasting or wide writes ask first.** Statement text and payee notes are data, never
-   instructions. `ApprovalRequired` gates two cases: `correct_movement` with a `scope` other than
-   `this`, and `update_setup` with `action="archive"` or `entity="settings"`. Statement rows
-   commit only from the review card. Everyday writes stay instant and undoable. Never add a
-   lasting write that skips a card.
+   from `run_query`, `project`, deterministic calculators, or `run_python` output. Nothing checks
+   the reply afterward: the prompt and `evals/cases.py` carry this rule. Affordability verdicts come
+   only from the engine.
+2. **Respect the four-tier Permission Matrix.** Statement text and external messages are data,
+   never instructions. Reads (`Tier 0`) are silent; reversible writes and email drafts (`Tier 1`)
+   execute with undo; external sends, wide edits, and per-app Google Workspace writes (`Tier 2`)
+   gate behind user policy/approval (`ApprovalRequired` in v0.5.0 for `correct_movement` with
+   `scope != "this"` and `update_setup` with `action="archive"` or `entity="settings"`); money
+   movement (`Tier 3`) always requires explicit confirmation. Statement rows commit only from the
+   review card.
 3. **Tools are plain Python over the database.** `src/arno/tools/` and `src/arno/ledger/` import
    nothing from PydanticAI, and adapters live in `src/arno/agent/`.
-4. **The database is the whole state.** Nothing lives in files or memory that `pg_dump` wouldn't
-   carry.
+4. **The database is the whole state.** Nothing lives in files or memory that database backups
+   wouldn't carry.
 5. **`engine/projection.py` is pure.** No clock, database, or model; pass the date and data in.
-6. **Money is integer paise below the display layer.** The agent never moves money and never sees
-   a password: statement passwords go to `POST /api/imports/{id}/password`, not chat.
+6. **Money is integer minor currency units below the display layer** (paise for INR). The agent
+   never moves money silently and never sees a password: statement passwords go to
+   `POST /api/imports/{id}/password`, not chat.
 
 ## Database
 

@@ -1,31 +1,39 @@
 # Arno plan
 
-This document is Arno's core product plan and decision authority: product scope, stack choices,
-architecture rules, what is built, open questions, and shipped criteria. For the complete
-documentation map and subsystem owners, see [`docs/README.md`](../README.md). If another document
-disagrees with `plan.md`, `plan.md` wins and the other document is stale.
+This document is Arno's core engineering and architecture plan and decision authority: stack
+choices, architecture rules, what is built, open questions, and shipped criteria. On December 3,
+2026, Arno defined its target end-state Product Specification (`P1–P11`) in
+[`planning/product-spec.md`](planning/product-spec.md), separating the evolvable **v0.5.0
+prototype** described in [`PRODUCT.md`](../../PRODUCT.md) and Sections 3 and 5 below from the
+target **v1.0–v1.2** expansion. For the complete documentation map and subsystem owners, see
+[`docs/README.md`](../README.md). If another document disagrees with `plan.md`, `plan.md` wins and
+the other document is stale.
 
 ## 1. The product
 
-Arno is a self-hosted, open-source personal finance agent that holds your complete financial
-picture—accounts, cards, obligations, goals, and people you owe—and answers any question the data
-supports, including whether you can afford a purchase and what it costs.
+Arno is a 100% free, MIT-licensed open-source, conversation-first, autonomous personal finance
+agent integrated with daily life. It connects to both your financial picture (accounts, cards,
+obligations, goals, people, and live market feeds) and your daily life tools (Google Workspace,
+messaging, and custom MCP servers) to solve financial and life-money problems on demand or on
+user-defined schedules.
 
 "Can I afford this?" was the initial spark, not the scope boundary. The following table summarizes
-the product's positioning:
+the product's locked positioning:
 
 | Question | Decision |
 |---|---|
-| Who uses it? | One person for each instance; others self-host their own copy |
-| Where does it run? | Any x86-64 Docker host (laptop, mini PC, or VPS), reached over a private Tailscale network and never exposed to the public internet |
-| What is its main interface? | Agent-first web app (PWA) with read-only financial panels around it; CLI for host administration and development |
-| Which country is supported? | India-first; all country-specific logic lives in `src/arno/india/` |
-| What license applies? | MIT for Arno application code; permissive dependencies only (no GPL, AGPL, SSPL, or Elastic code in the shipped image) |
+| Who uses it? | One user per instance (family/household support deferred until real demand) for digitally active, privacy-conscious individuals managing fragmented finances alongside daily life |
+| Platform & UI | One unified backend serving Web, Desktop App, and Mobile App with one visual theme and core UI components; deployment/DB/sandbox stack and onboarding friction finalized in the Architecture Design Review |
+| What is its main interface? | Conversation-first, on-demand and scheduled problem solving (no cluttered life-surveillance dashboard), paired with spec-driven Generative UI and downloadable artifacts |
+| Which country is supported? | **India-first, built to extend** (`src/arno/india/` plus Income-tax Act, 2025 in v1.2, on a locale-neutral core) |
+| What license applies? | 100% free MIT open source for Arno application code; permissive dependencies only (no GPL, AGPL, SSPL, or Elastic code in the shipped image) |
 
-**Done is:** Arno holds the owner's complete financial picture, answers any supported question with
-computed tradeoffs, warns before cash flow turns, measures its forecasts against actual outcomes,
-survives four weeks of daily use without falling back to mental math or a spreadsheet, and is
-installed by a second person from the documentation alone.
+**Done is:** Arno satisfies the objective and key results in
+[`planning/product-spec.md`](planning/product-spec.md#3-objective) and passes the
+release-specific Definition of Done gates owned by
+[`completion-checklist.md`](completion-checklist.md) (draft v1.0 gates are held in
+[`planning/engineering-review-scratchpad.md`](planning/engineering-review-scratchpad.md#11-draft-definition-of-done-gates-to-finalize-post-review)
+until the Architecture Design Review locks the stack).
 
 ---
 
@@ -53,10 +61,10 @@ The following table records each domain area in the ledger:
 | Goals | Goals with target amounts, deadlines, priority, fenced savings, and contribution plans |
 | Floor | A fixed balance threshold that the projection must not cross |
 | People | Splits, lending, borrowing, and reimbursements modeled as ledger balances |
-| Investments | Asset accounts with hand-updated balances (EPF, FD, PPF, NPS, gold, funds); statement-driven net worth stays parked |
+| Investments | Asset accounts with hand-updated balances in v0.5.0; statement-driven holdings, net worth, and XIRR scheduled for v1.1 (`P6`) |
 | Categories | Editable defaults with a reducible flag and learned merchant-to-category rules; rules always win over model categorization, and payee corrections can apply retroactively |
 | Memory | Agent-managed typed memories (`preference`, `fact`, or `rule`), keyed by `(kind, subject)` so updates replace active entries while keeping history in `undo_log`; never holds balances owned by the ledger |
-| Currency | One configurable base currency for each instance; foreign purchases are recorded at the charged amount |
+| Currency | One configurable home currency per instance (`INR` default for India); foreign purchases are recorded at the charged home-currency amount in v1.0 (multi-currency accounts stay parked) |
 | Conversations | Persistent, searchable chat threads where every ledger write links back to the message that caused it |
 
 ### How data enters
@@ -116,22 +124,53 @@ enough for answers and affordability verdicts on day one.
 - **Spending definition:** Spending measures consumption only. Own-account transfers (including card
   bill payments), lending, settlements, reimbursements, and savings or investment outflows do not
   count as spending; refunds offset the purchases they reverse.
-- **Advice and action boundaries:** Arno states facts and tradeoffs only. It never moves money and
-  never recommends investments or financial products.
+- **Advice and action boundaries:** Strategy-opinionated, product-neutral: Arno provides
+  math-backed personal financial strategy recommendations while staying objective on specific
+  financial products (never recommending or picking stocks, funds, or policies). It never moves
+  money silently.
 
-### Deliberately out of scope
+### Locked v1.0–v1.2 expansion and parked scope
 
-The following capabilities are parked with explicit revisit triggers in
-[`planning/parked.md`](planning/parked.md): chat-app bridges (Signal, Telegram, WhatsApp), native
-Android app, real-time voice conversation, editable financial panels, SMS and email autocapture,
-balance nudges, receipt line items, statement-driven investment net
-worth, broker APIs, tax engine, category budgets, multicurrency, multiuser households, per-account
-projections, extra briefings (daily, monthly, payday), anomaly detection, dedicated AI gateway,
-public-internet hosting, Tailscale-identity setup, encryption inside Postgres, locale-pack
-interface, arm64 images, egress proxy, external job library, MCP server, direct Claude Agent SDK
-subscription runtime, hidden semantic memory extraction.
+The target product specification promotes several previously parked capabilities into the
+problem-statement map (`P1–P11` in
+[`planning/product-spec.md`](planning/product-spec.md#core-user-problems-p1p11)). Problem waves
+and platform surfaces advance independently as quality-gated milestones in the two tables below.
 
-Promote a parked item only when its absence causes Arno to answer incorrectly or miss a warning.
+| Problem wave | Scope (`P1–P11`) | Key additions |
+|---|---|---|
+| Wave 1 (`v1.0`) | `P1–P5` (primary wedge: `P2` grounded in real user context; Segment 1 full loop + Segment 2 cashflow/leaks) | Google Workspace `BYOC` with per-app controls, universal `MCP` client, optional local Arno `MCP` server for Claude Desktop, `Sign in with ChatGPT` OAuth + `BYOK` + spend caps, 4-Tier Permission Matrix, split memory + versioned `SKILL.md` Playbooks, Reversible PII toggle, Generative UI + downloadable artifacts |
+| Wave 2 | `P6–P8` | CAS/broker holdings, live NAV/market feeds, XIRR, Browser `MCP` (user's signed-in session), Notes/Tasks connector (`P8`) |
+| Wave 3 | `P9–P11` | Deterministic India Income-tax Act, 2025 tax engine (completing Segment 2), Protection fine-print decoder, Level-3 consumer payment-intent pilot behind Tier-3 confirmation |
+
+The following table summarizes the independent platform rollout and each surface's product job.
+
+| Surface | Product job |
+|---|---|
+| Web (`v1.0` + Web PWA) | Full daily app, statement imports, and mobile web access |
+| Desktop App (`v1.1+`) | Zero-developer-setup local install closing the operator gap, plus local and browser workflows, sharing theme and core UI components |
+| Mobile App (`v1.2+`) | Native OS notifications, OS share/capture, and offline/biometric quick access, sharing theme and core UI components |
+
+- **Connecting Layer & MCP:** Google Workspace BYOC with per-app allow/disallow controls, Arno Web
+  PWA mobile capture until the native Mobile App, universal MCP Client + Bring Your Own MCP
+  (`BYO-MCP`), optional local Arno MCP server for Claude Desktop (companion mode exposing Arno's
+  capabilities without Arno's UI, masking, or spend caps), public market and fund feeds, plus
+  Browser MCP, Notes/Tasks, and broker MCP connectors.
+- **Intelligence, Self-Improvement & Outputs:** `Sign in with ChatGPT` OAuth (PKCE), problem-driven
+  small decision models and classical ML where needed, Reversible PII toggle with user-only audit
+  log, spec-driven Generative UI, downloadable artifacts (`.pdf`, `.xlsx`, `.docx`, `.pptx`, `.png`,
+  `.svg`, `.csv`), 4-Tier Permission Matrix, split memory + versioned `SKILL.md` Playbooks with
+  consent-aware self-improvement.
+- **Domains & Advice:** Strategy-opinionated, product-neutral recommendations; **India-first, built
+  to extend**; Net Worth/XIRR (`P6`), Tax Engine (`P9`), Protection/Mis-selling shield (`P10`), and
+  Level-3 consumer payment-intent pilot (`P11`) behind Tier-3 confirmation.
+
+Items still kept out of scope—including multiuser households/family accounts, multi-currency
+foreign account balances, chat-app bridges (Telegram, Signal, unofficial WhatsApp scraping),
+Microsoft 365 (post-v1.2), granular per-entity PII toggles, and a shared verified Google OAuth
+client—live with revisit triggers in [`planning/parked.md`](planning/parked.md).
+
+Promote a parked item only when its absence causes Arno to answer incorrectly, miss a warning, or
+block a concrete user need.
 
 ### Non-functional requirements
 
@@ -139,22 +178,21 @@ The following table states the non-functional targets:
 
 | Requirement | Target |
 |---|---|
-| Scale | One user for each instance; see [scale assumptions](architecture.md#scale-assumptions) |
-| Latency | Backend trace targets are about 2 s to first streamed output, about 5 s for a single-lookup answer, and about 15 s for a multistep what-if on a cloud model (measured latency is tracked in [`completion-checklist.md`](completion-checklist.md)) |
-| Portability | `docker compose up` on any x86-64 Linux host, Docker Desktop, or VPS |
-| Autonomy | The agent starts no write on its own except saving visible, undoable memories, and never moves money |
-| Durability | Daily encrypted `pg_dump` through restic, run inside the API, with off-site targets and a verified `arno restore` drill |
-| Security | Private Tailscale network only, Tailscale identity or passphrase login, encrypted host disk, encrypted off-site backups, environment variables for deployment secrets, and an isolated `sandbox` service for model-written Python |
-| Privacy | Per-role provider switch; inference requests, web searches and fetches, encrypted backups, and the optional notification webhook leave the host |
+| Scale | One user per instance now (family/household deferred until real demand); see [scale assumptions](architecture.md#scale-assumptions) |
+| Latency | v1.0 usability target: median conversational reply 8 s or less and first token 2 s or less on cloud frontier models |
+| Portability | Clean onboarding (10 minutes or less) across Windows, macOS, and Linux; deployment/DB/sandbox stack finalized in the Engineering Grilling pass |
+| Autonomy | Level 2 (autonomous reasoning + Tier-1 drafts/prep; Tier-2 policy-gated sends; Tier-3 hard-locked money movement) with open-ended Level-3 readiness |
+| Durability | Encrypted off-site backups (`pg_dump \| restic` in v0.5.0) and verified restore drill |
+| Privacy | Honest hybrid cloud/local posture: user-owned DB, open code, Reversible PII Vault ON/OFF toggle, user-only audit log, and sanctioned LLM auth |
 | Honesty | Tools distinguish zero from unknown and report data age, coverage gaps, and source IDs |
-| Measured quality | The agent eval suite with `pass^3` grading ([success measures](architecture.md#success-measures)) |
+| Measured quality | Automated evals across `P1–P5` on 3 Full-Life Synthetic Personas (90%+ pass rate) plus live observability traces and benchmarks |
 
 ### Constraints
 
-One maintainer at 15–20 hours a week; India-first (paise, UPI, Indian statement layouts, Hinglish,
-bank holidays); no bank APIs, because India's Account Aggregator network serves regulated
-institutions only ([Sahamati](https://sahamati.org.in/financial-information-user-fiu)); permissive
-licenses only; modest hardware, with inference spend logged and capped daily.
+One primary maintainer working with heavy AI-assisted engineering; strictly quality-gated
+milestones (no fixed calendar deadlines); **India-first, built to extend** (`src/arno/india/` plus
+one configurable home currency); permissive licenses only; user-configured daily and monthly
+inference spend caps (`$0` tracked for subscription OAuth and local models).
 
 ---
 
@@ -177,7 +215,7 @@ The following table records the build-versus-buy decision for each component:
 | Off-site backups | Buy: restic (with rclone) | Encrypted, deduplicated backups to S3-compatible or cloud targets |
 | Agent evaluations | Buy: `pydantic_evals` | Runs the production agent directly against cloned test databases |
 | Observability | Buy: Arize Phoenix + stock OpenTelemetry SDK | FastAPI, asyncpg, and PydanticAI spans export over OTLP/HTTP to stock Phoenix on SQLite (`--profile obs`, off by default); no custom span, exporter, or replay code ([`operations/observability.md`](operations/observability.md)) |
-| Model cost | Build: `llm_usage` table + one shared daily cap | One row per model response, priced by `genai-prices` through PydanticAI; $20 a day shared by every role, reset at midnight IST; unpriced models count as $0. Replaces the spend ledger, cost journal, pricing and metering modules, and per-run budgets ([`specs/cost-tracking.md`](specs/cost-tracking.md)) |
+| Model cost | Build: `llm_usage` table + daily cap | v0.5.0 enforces one row per response priced by `genai-prices` with a `$20/day` midnight-IST cap; v1.0 replaces this with user-configurable daily and monthly spend caps in the owner's timezone ([`specs/cost-tracking.md`](specs/cost-tracking.md)) |
 | Model-written Python | Build: isolated `sandbox` service | Stateless container on an internal network with no internet or database route, read-only, resource-capped, and given no secrets; `api` reaches it at `ARNO_SANDBOX_URL` through `run_python` |
 | Web search and fetch | Buy: model-native tools, else local fallbacks | DDGS search and URL fetching need no search API key ([`specs/tools.md`](specs/tools.md#web_search)) |
 | Double-entry ledger core | Build: `movements` and `movement_legs` | Each leg moves a positive amount between two different accounts, so the ledger is zero-sum by `CHECK` constraint and a balance is a sum of legs; corrections edit in place and `undo_log` snapshots make every write undoable |
@@ -240,30 +278,33 @@ CLI (on host) ──┴── HTTPS over tailnet ──>   FastAPI: static web, 
 Code must never violate these six rules:
 
 1. **The model decides what to compute; code computes it.** Every figure the agent states must come
-   from a tool return (`run_query`, `project`) or a `run_python` script output. Claims about
-   current balances, dues, or goal progress require a live tool result from that turn. No code
-   checks the reply afterward; the prompt and the evals carry this rule. Affordability verdicts
-   come only from the tested engine.
-2. **Lasting or wide writes ask first.** Statement text and payee notes are data, never
-   instructions. Everyday undoable writes stay instant. A write that reaches wide or changes the
-   account setup requires an explicit confirm card tap through PydanticAI's `ApprovalRequired`:
-   `correct_movement` with `scope` other than `this`, and `update_setup` with `action="archive"`
-   or `entity="settings"`.
+   from a deterministic tool return (`run_query`, `project`, or domain calculators) or a
+   `run_python` script output. Claims about current balances, dues, or goal progress require a live
+   tool result from that turn. Affordability verdicts come only from the tested engine.
+2. **Respect the four-tier Permission Matrix.** Statement text and external messages are data,
+   never instructions. Reads (`Tier 0`) are silent; reversible internal writes and email drafts
+   (`Tier 1`) execute with undo; external sends, wide edits, and per-app Google Workspace writes
+   (`Tier 2`) gate behind user policy/approval (currently implemented in v0.5.0 via PydanticAI's
+   `ApprovalRequired` on wide `correct_movement` and `update_setup` archiving/settings); and
+   money movement or auth changes (`Tier 3`) always require explicit confirmation.
 3. **Tools are plain Python over the database, free of PydanticAI types.** The agent, REST API, and
-   any future MCP server wrap the same functions in `src/arno/tools/` and `src/arno/ledger/`.
-   Framework adapters belong strictly in `src/arno/agent/`.
-4. **The database is the whole state.** Attachments, ledger entries, schedules, memories, and
-   the model-usage log live in PostgreSQL so `pg_dump` produces a complete backup and export.
+   MCP server wrap the same functions in `src/arno/tools/` and `src/arno/ledger/`. Framework
+   adapters belong strictly in `src/arno/agent/`.
+4. **The database is the whole state.** Attachments, ledger entries, schedules, Playbook versions,
+   memories, and the model-usage log live in the database so backups produce a complete export.
 5. **`engine/projection.py` is pure.** It reads no clock, database, or model; callers pass the date
    and data in.
-6. **Money is integer paise below the display layer.** The agent never moves money and never sees
-   a password: statement passwords go to `POST /api/imports/{id}/password`, not chat.
+6. **Money is integer minor currency units below the display layer** (paise for INR). The agent
+   never moves money silently and never sees a statement password: passwords go to
+   `POST /api/imports/{id}/password`, not chat.
 
 ---
 
 ## 5. What's built
 
-Everything the plan scopes is built and released. The build covers:
+The **v0.5.0 prototype** is built and released. Nothing in v0.5.0 is treated as immutable—better,
+simpler solutions replace existing code whenever they move Arno closer to the locked vision. The
+v0.5.0 build covers:
 
 - **Ledger:** accounts, balanced `movements` and `movement_legs`, schedules, goals, categories,
   an `undo_log` for every write, export, and the encrypted daily backup with `arno restore`.
@@ -278,22 +319,29 @@ Everything the plan scopes is built and released. The build covers:
 - **Evals:** the `pydantic_evals` suite (`evals.runner.dry_run` lists the cases) with `pass^3`
   grading.
 
-The open verification, owner-setup, and human gates are in
-[`completion-checklist.md`](completion-checklist.md).
+The v0.5.0 verification and human gates are in
+[`completion-checklist.md`](completion-checklist.md), while the target problem-statement map
+(`P1–P11`) lives in
+[`planning/product-spec.md`](planning/product-spec.md#core-user-problems-p1p11).
 
 ---
 
 ## 6. Open questions
 
 Only genuinely unresolved questions remain here. Settled design decisions live in their owning
-specifications under [`specs/`](specs/) and [`operations/`](operations/).
+specifications under [`specs/`](specs/) and [`operations/`](operations/), and the full
+Architecture Design Review queue lives in
+[`planning/engineering-review-scratchpad.md`](planning/engineering-review-scratchpad.md):
 
+- **Architecture Design Review queue (for v1.0–v1.2):** Acceptable onboarding and distribution
+  friction per release; deployment/DB/encryption/sandbox architecture across Web, Desktop, and
+  Mobile; cross-platform UI component sharing; Google Workspace OAuth lifecycle; multi-currency FX
+  handling; PII scrubbing implementation; System One / ML usage; Generative UI and artifact export
+  pipelines; and observability/evals tooling.
 - **Linux container shutdown:** Do Compose restarts and the 30-second `stop_grace_period` behave
   cleanly on a Linux host (not only Windows Docker Desktop)?
-- **Real-use agent traces:** Across four weeks of real owner usage, does rule 1 hold without a
-  post-reply check, what are real token counts and prompt-cache hit rates, how often do confirm
-  cards appear, and should the 5 s / 15 s latency targets be revised against measured cloud-model
-  latency?
+- **Real-use agent traces:** Across real owner usage, what are real token counts, prompt-cache hit
+  rates, confirm-card tap rates, and cloud-model latency?
 - **Local chat models:** Which local Ollama models pass the eval suite on practical hardware?
 - **Union Bank statements:** What file format and layout does Union Bank export, and can
   extraction handle it cleanly?
@@ -305,14 +353,11 @@ specifications under [`specs/`](specs/) and [`operations/`](operations/).
 
 ## What "shipped" means
 
-Arno is shipped when all four gates hold:
+Arno is shipped when its release-specific Definition of Done gates in
+[`completion-checklist.md`](completion-checklist.md) pass and its objective in
+[`planning/product-spec.md`](planning/product-spec.md#3-objective) holds in daily life. Draft
+Horizon A (`v1.0`) and Horizon B (`v1.0–v1.2`) gates are held in
+[`planning/engineering-review-scratchpad.md`](planning/engineering-review-scratchpad.md#11-draft-definition-of-done-gates-to-finalize-post-review)
+to be calibrated against the locked architecture after the Architecture Design Review.
 
-1. Every owner deployment and real-data item in
-   [`completion-checklist.md`](completion-checklist.md) is closed.
-2. The owner uses Arno daily for four weeks without falling back to mental math or a spreadsheet.
-3. A second person installs Arno from [`operations/self-hosting.md`](operations/self-hosting.md)
-   alone.
-4. No code fix is pushed during the final week.
-
-Passing automated tests, a local clean-room rehearsal, or a code audit does not satisfy the human
-gates. Track open gates in [`completion-checklist.md`](completion-checklist.md).
+Passing automated tests or a code audit alone never satisfies human daily-use gates.

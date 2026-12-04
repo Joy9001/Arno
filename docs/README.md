@@ -13,7 +13,7 @@ The repository root also holds five concise entry points:
 - [`README.md`](../README.md): overview, features, and quickstart.
 - [`AGENTS.md`](../AGENTS.md): the operating contract, weight rules, and checks.
 - [`LEARNINGS.md`](../LEARNINGS.md): lessons learned the hard way, with evidence.
-- [`PRODUCT.md`](../PRODUCT.md): product scope, positioning, and principles.
+- [`PRODUCT.md`](../PRODUCT.md): current shipped product snapshot (`v0.5.0`, `impeccable` schema).
 - [`DESIGN.md`](../DESIGN.md): visual tokens and the component system.
 
 ---
@@ -33,6 +33,7 @@ Start with these three root files.
 | [`arno/plan.md`](arno/plan.md) | Product scope, stack choices, architecture rules, what is built, open questions, and shipped criteria |
 | [`arno/architecture.md`](arno/architecture.md) | End-to-end system architecture, control model, trust boundaries, reliability, success measures, and system diagrams |
 | [`arno/completion-checklist.md`](arno/completion-checklist.md) | Open owner deployment, real-data, device, and human ship gates |
+| [`arno/glossary.md`](arno/glossary.md) | Financial, India-locale, and technical abbreviations used across Arno's documentation |
 
 ### Subsystem specifications (`arno/specs/`)
 
@@ -66,6 +67,8 @@ Scope boundaries and historical planning records.
 
 | Document | Owns |
 |---|---|
+| [`arno/planning/product-spec.md`](arno/planning/product-spec.md) | Target end-state product specification (segments, JTBD value propositions, `P1–P11`, and non-goals) |
+| [`arno/planning/engineering-review-scratchpad.md`](arno/planning/engineering-review-scratchpad.md) | Temporary Architecture Design Review scratchpad and draft DoD gates (delete after decisions land in `plan.md`, `specs/`, and `completion-checklist.md`) |
 | [`arno/planning/parked.md`](arno/planning/parked.md) | Features kept deliberately out of scope, each with its rationale, future shape, and revisit trigger |
 | [`arno/planning/complexity-audit.md`](arno/planning/complexity-audit.md) | Historical whole-repo complexity and over-engineering audit, target simplifications, and Grounded GenUI blueprint |
 | [`arno/planning/simplification-plan.md`](arno/planning/simplification-plan.md) | Historical execution plan (Phases 0–5) for the locked-in simplified architecture |
@@ -93,6 +96,7 @@ product decisions unless explicitly adopted in [`plan.md`](arno/plan.md).
 | [`research/personal-agent-platforms-2026-09-23.md`](research/personal-agent-platforms-2026-09-23.md) | OpenClaw and Hermes agent platforms, finance skills, and affordability prior art |
 | [`research/personal-finance-agent-2026/`](research/personal-finance-agent-2026/) | Consumer finance products, India data access, research tools, and capability assessment |
 | [`research/model-cost-and-gateways-2026/`](research/model-cost-and-gateways-2026/) | Model cost accounting, spend controls, Phoenix, subscription access, and gateway comparisons |
+| [`research/Urban India Salaried Financial Friction.md`](research/Urban%20India%20Salaried%20Financial%20Friction.md) | Independent reference study on everyday money friction for urban salaried Indian households (reference points, not product requirements) |
 
 ## Archived records in `archive/`
 
