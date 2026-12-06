@@ -226,7 +226,7 @@ Four roles exist ([`data-and-engine.md`](data-and-engine.md#database-roles)): `p
 bootstrap superuser (local socket only), `app` owns the databases (`CREATEDB CREATEROLE`, never
 superuser), and `agent_ro` is the read-only role behind `run_query`. `backup` is a leftover with no
 login and no grants; the daily dump connects as `app`. See
-[`legacy-upgrades.md`](../operations/legacy-upgrades.md) for demoting pre-0.3.0 superuser `app`
+[`legacy-upgrades.md`](../../archive/prototype-v0.5-2026-12/legacy-upgrades.md) for demoting pre-0.3.0 superuser `app`
 roles.
 
 ## India-specific code

@@ -62,3 +62,15 @@ Archived November 28, 2026. Holds `capability-catalog.md`, a set of unbuilt, res
 proposals. It is superseded because those proposals do not pass the weight gate in
 [`AGENTS.md`](../../AGENTS.md). Parked scope lives in
 [`docs/arno/planning/parked.md`](../arno/planning/parked.md).
+
+## Superseded `v0.5.0` prototype research (`research-v0.5-2026-12/`)
+
+Archived December 6, 2026 during Wave 1 of the Architecture Design Review on branch `v1`. Holds
+prototype-era external surveys (`agent-harness-engineering/`, `agentic-system-design/`,
+`engine-research/`, `personal-agent-platforms-2026-09-23.md`, `personal-finance-agent-2026/`).
+Superseded by the locked Wave 1 architecture in [`docs/arno/plan.md`](../arno/plan.md).
+
+## Superseded `v0.5.0` prototype planning & operations (`prototype-v0.5-2026-12/`)
+
+Archived December 6, 2026 during Wave 1 of the Architecture Design Review on branch `v1`. Holds
+`complexity-audit.md`, `simplification-plan.md`, `drift-root-cause.md`, and `legacy-upgrades.md`.

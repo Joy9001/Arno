@@ -11,7 +11,7 @@ repo. Use this ladder to decide where a new insight belongs:
   a rebuild, a revert, or a cleanup.
 
 The forensic record behind most entries is
-[`drift-root-cause.md`](docs/arno/planning/drift-root-cause.md). "At `cb1ea02`" means the tree just
+[`drift-root-cause.md`](docs/archive/prototype-v0.5-2026-12/drift-root-cause.md). "At `cb1ea02`" means the tree just
 before the November 2026 cleanup. "The walk" is the October system-design walk in
 [`docs/archive/records-2026-11/system-design-walk-2026-10.md`](docs/archive/records-2026-11/system-design-walk-2026-10.md).
 
@@ -77,7 +77,7 @@ before the November 2026 cleanup. "The walk" is the October system-design walk i
   at ten-year scale. After `8a7b28c` batched them it issued 7.
 - **Squashing migrations breaks the upgrade path.** The baseline refuses databases created by
   migrations 1–50 (`0d2b6e3`). Moving data across uses
-  [`legacy-upgrades.md`](docs/arno/operations/legacy-upgrades.md), so squash rarely and on purpose.
+  [`legacy-upgrades.md`](docs/archive/prototype-v0.5-2026-12/legacy-upgrades.md), so squash rarely and on purpose.
 
 ## Statement import
 
@@ -133,5 +133,5 @@ before the November 2026 cleanup. "The walk" is the October system-design walk i
   - → "Tests pin behavior, not structure".
 - **Evals drift toward the checker they live beside.** Prompts were bent to avoid tripping
   `number_check`, and fewer than 40% of cases tested financial accuracy or writes
-  ([`complexity-audit.md`](docs/arno/planning/complexity-audit.md), finding 12). An eval earns
+  ([`complexity-audit.md`](docs/archive/prototype-v0.5-2026-12/complexity-audit.md), finding 12). An eval earns
   its place by catching a wrong number or a wrong write.

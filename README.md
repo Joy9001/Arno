@@ -91,7 +91,7 @@ empty instance.
 
 The [self-hosting guide](docs/arno/operations/self-hosting.md) covers the rest: models (cloud or
 local Ollama), what each provider receives, ports, backups and restore, updates, and
-[moving a pre-baseline database](docs/arno/operations/legacy-upgrades.md#move-to-the-baseline-schema).
+[moving a pre-baseline database](docs/archive/prototype-v0.5-2026-12/legacy-upgrades.md#move-to-the-baseline-schema).
 
 <details>
 <summary>The <code>arno</code> command</summary>

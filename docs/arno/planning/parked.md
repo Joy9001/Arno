@@ -151,17 +151,18 @@ recovery codes, and login rate limiting alongside the existing security headers.
 
 ### Non-Google mail and calendar suites (Microsoft 365 and universal IMAP/CalDAV)
 
-**Why parked:** v1.0.0 builds first-class Google Workspace integration (`gws`/`gcloud` + Google
-Workspace MCP) rather than maintaining a universal IMAP/CalDAV fallback upfront. Users on other
-stacks can attach custom MCP servers via `BYO-MCP` in the meantime.
+**Why parked:** v1.0 builds first-class Google Workspace integration via Google's official hosted
+Streamable HTTP MCP endpoints rather than maintaining a universal IMAP/CalDAV fallback upfront.
+Users on other stacks (including personal Microsoft 365 Graph MCP) can attach custom MCP servers
+via `+ Add` (`BYO-MCP`) in the meantime.
 
 **Trigger:** v1.0–v1.2 ship and users request first-class Microsoft 365 or other major suite
 connectors.
 
 ### Shared verified Google OAuth client (CASA Tier-2)
 
-**Why parked:** Personal BYOC via `gws`/`gcloud` keeps OAuth credentials in each user's own
-personal Google Cloud project, avoiding the annual \$500–\$4,500+ CASA Tier-2 lab audit and
+**Why parked:** Personal BYOC keeps OAuth credentials in each user's own personal Google Cloud
+project (`In production` unverified), avoiding the annual \$500–\$4,500+ CASA Tier-2 lab audit and
 keeping client secrets out of the open-source repository.
 
 **Trigger:** Distribution requirements call for a centrally verified shared Google OAuth client.
@@ -176,9 +177,11 @@ toggle.
 
 ### Encryption inside the database
 
-**Why parked:** Host disk encryption protects against a stolen drive, and restic encrypts backups.
-Community PostgreSQL provides no built-in transparent data encryption. (SQLite + SQLCipher
-remains an option if evaluated in the Architecture Design Review for Desktop distribution.)
+**Why parked:** Host disk encryption protects against a stolen drive, `restic` encrypts backups,
+and app-level `AES-GCM` encrypts secret tables (`oauth_tokens`, `pii_vault`, API keys). Community
+PostgreSQL provides no built-in transparent data encryption across Windows/macOS/Linux; Percona
+`pg_tde` remains an optional self-host choice for Linux Docker VPSes. (SQLite + SQLCipher was
+rejected in Wave 1 of the Architecture Design Review.)
 
 **Trigger:** Deploying Arno on a third-party VPS where the hosting provider can inspect the running
 disk, or adopting an embedded local database in the Architecture Design Review.
@@ -228,9 +231,10 @@ analogous to OpenAI's `Sign in with ChatGPT`.
 
 ### Hidden memory extraction and semantic search (mem0-style)
 
-**Why parked:** Arno's memory consists of visible, undoable typed memories (`preference`, `fact`,
-and `rule`). A hidden extraction store running on every turn risks creating a second source of
-truth beside the ledger.
+**Why parked:** Arno's declarative memory consists of bounded, visible, undoable `MEMORY.md` and
+`USER.md` entries stored in Postgres (`PostgresMemoryStore`) plus BM25/FTS recall over past
+threads. A hidden `mem0`-style extraction store running on every turn risks creating a second,
+stale source of truth beside the ledger.
 
 **Future shape:** `pgvector` embeddings over conversations and typed memories inside the existing
 PostgreSQL database.

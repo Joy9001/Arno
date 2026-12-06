@@ -56,9 +56,8 @@ Procedures for running, observing, and maintaining an Arno instance.
 | Document | Owns |
 |---|---|
 | [`arno/operations/self-hosting.md`](arno/operations/self-hosting.md) | End-to-end installation, model setup, privacy and provider retention, backups, restore drill, updates, security posture, and troubleshooting |
-| [`arno/operations/legacy-upgrades.md`](arno/operations/legacy-upgrades.md) | One-time migrations for pre-0.3.0 installs: upgrading from Fin-Agent and demoting the superuser `app` role |
-| [`arno/operations/observability.md`](arno/operations/observability.md) | Turning tracing on, Phoenix span attributes, settings, retention, and Docker logs |
 | [`arno/operations/development-operations.md`](arno/operations/development-operations.md) | Maintainer deployment file map, local development, testing, E2E journeys, triage, and release checklist |
+| [`arno/operations/observability.md`](arno/operations/observability.md) | Turning tracing on, Phoenix span attributes, settings, retention, and Docker logs |
 | [`arno/operations/typing.md`](arno/operations/typing.md) | Python type-checking policy with Pyrefly, per-path strictness, diagnostic fixes, and tightening roadmap |
 
 ### Planning (`arno/planning/`)
@@ -68,11 +67,8 @@ Scope boundaries and historical planning records.
 | Document | Owns |
 |---|---|
 | [`arno/planning/product-spec.md`](arno/planning/product-spec.md) | Target end-state product specification (segments, JTBD value propositions, `P1–P11`, and non-goals) |
-| [`arno/planning/engineering-review-scratchpad.md`](arno/planning/engineering-review-scratchpad.md) | Temporary Architecture Design Review scratchpad and draft DoD gates (delete after decisions land in `plan.md`, `specs/`, and `completion-checklist.md`) |
+| [`arno/planning/domain-notes.md`](arno/planning/domain-notes.md) | Domain parameters (`P9` India Income-tax Act, 2025, `P7` browser portal auth, and curated Wave 2 finance feeds/plugins) |
 | [`arno/planning/parked.md`](arno/planning/parked.md) | Features kept deliberately out of scope, each with its rationale, future shape, and revisit trigger |
-| [`arno/planning/complexity-audit.md`](arno/planning/complexity-audit.md) | Historical whole-repo complexity and over-engineering audit, target simplifications, and Grounded GenUI blueprint |
-| [`arno/planning/simplification-plan.md`](arno/planning/simplification-plan.md) | Historical execution plan (Phases 0–5) for the locked-in simplified architecture |
-| [`arno/planning/drift-root-cause.md`](arno/planning/drift-root-cause.md) | Root-cause analysis of why over-engineering accumulated, and the systemic causes behind it |
 
 ### Diagrams (`arno/diagrams/`)
 
@@ -88,14 +84,6 @@ product decisions unless explicitly adopted in [`plan.md`](arno/plan.md).
 
 | Survey | Covers |
 |---|---|
-| [`research/agent-harness-engineering/`](research/agent-harness-engineering/) | Agent harness patterns: context, tools, loop, evals, security, and ecosystem |
-| [`research/agentic-system-design/`](research/agentic-system-design/) | System composition: control patterns, multiagent topology, memory, operations, and 18 case studies |
-| [`research/agent-toolkit-2026/`](research/agent-toolkit-2026/) | Open-source agent tool shortlist filtered by Arno's design steps |
-| [`research/engine-research/`](research/engine-research/) | Numerical engine audit and external benchmark survey |
-| [`research/monty-document-parsing/`](research/monty-document-parsing/) | Prototype evaluation of Monty for model-written statement parsers |
-| [`research/personal-agent-platforms-2026-09-23.md`](research/personal-agent-platforms-2026-09-23.md) | OpenClaw and Hermes agent platforms, finance skills, and affordability prior art |
-| [`research/personal-finance-agent-2026/`](research/personal-finance-agent-2026/) | Consumer finance products, India data access, research tools, and capability assessment |
-| [`research/model-cost-and-gateways-2026/`](research/model-cost-and-gateways-2026/) | Model cost accounting, spend controls, Phoenix, subscription access, and gateway comparisons |
 | [`research/Urban India Salaried Financial Friction.md`](research/Urban%20India%20Salaried%20Financial%20Friction.md) | Independent reference study on everyday money friction for urban salaried Indian households (reference points, not product requirements) |
 
 ## Archived records in `archive/`

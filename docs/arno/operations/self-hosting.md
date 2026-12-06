@@ -2,7 +2,7 @@
 
 This guide owns installation, model setup, privacy, backups, restore,
 updates, security posture, and troubleshooting for a single-user Arno instance; see
-[legacy upgrades](legacy-upgrades.md) for moving a pre-baseline install,
+[legacy upgrades](../../archive/prototype-v0.5-2026-12/legacy-upgrades.md) for moving a pre-baseline install,
 [observability](observability.md) for optional Phoenix tracing, and
 [development operations](development-operations.md) for maintainer workflows.
 
@@ -420,7 +420,7 @@ docker compose up -d --remove-orphans
 The API writes a pre-migration dump before applying pending migrations transactionally. If an update
 fails, restore the pre-migration dump or latest restic snapshot.
 
-- **Pre-baseline installs:** Follow [legacy upgrades](legacy-upgrades.md) before applying routine
+- **Pre-baseline installs:** Follow [legacy upgrades](../../archive/prototype-v0.5-2026-12/legacy-upgrades.md) before applying routine
   updates.
 
 ### PostgreSQL major upgrade

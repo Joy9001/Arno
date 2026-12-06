@@ -133,7 +133,7 @@ The following table lists first checks for common operational failures.
 | Phoenix restart loop or missing traces | Tracing is off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set and the `obs` profile runs. Check `phoenix` and `api` logs, required Phoenix secrets, and `OTEL_SDK_DISABLED`. |
 | Image build cannot reach a registry | Check builder DNS, proxy, VPN, and network connectivity before changing Dockerfiles. |
 | Migration or startup fails | Preserve logs and backups, inspect the failed migration and `/app/pre-migration` dump, and test recovery on an isolated target first. |
-| "Pre-baseline schema" refusal on boot | Follow [move to the baseline schema](legacy-upgrades.md#move-to-the-baseline-schema). |
+| "Pre-baseline schema" refusal on boot | Follow [move to the baseline schema](../../archive/prototype-v0.5-2026-12/legacy-upgrades.md#move-to-the-baseline-schema). |
 
 ---
 
