@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Manus: KV-cache context engineering, logit masking, and CodeAct</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · Generalist agent 1</p>
+    <h1>Manus: KV-cache context engineering, logit masking, and CodeAct</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 960 540" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="manus-title manus-desc">
+        <title id="manus-title">Manus: KV-cache context engineering, logit masking, and CodeAct</title>
+        <desc id="manus-desc">Manus keeps its prompt prefix append-only for KV-cache hits, controls tool availability via a logit-masking state machine instead of mutating tool schemas, executes CodeAct inside a cloud VM, and recites goals via todo.md.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <rect x="32" y="24" width="344" height="412" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="44" y="28" width="152" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="120" y="37" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">CONTEXT-ENGINEERED CORE</text>
+        <rect x="424" y="24" width="224" height="260" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="436" y="28" width="104" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="488" y="37" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">MODEL INFERENCE</text>
+        <rect x="696" y="24" width="232" height="412" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="708" y="28" width="112" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="764" y="37" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">CLOUD VM SANDBOX</text>
+        <path d="M 204,128 V 192" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 356,224 H 444" fill="none" stroke="#bf4520" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+        <path d="M 356,352 H 528 Q 536,352 536,344 V 256" fill="none" stroke="#bf4520" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+        <path d="M 204,64 V 56 Q 204,48 212,48 H 804 Q 812,48 812,56 V 64" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 628,236 H 648 Q 656,236 656,244 V 344 Q 656,352 664,352 H 712" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 812,128 V 192" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <path d="M 712,212 H 628" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="212" y="152" width="44" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="216" y="161" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.06em">APPEND</text>
+        <rect x="376" y="200" width="44" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="400" y="209" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CACHED</text>
+        <rect x="544" y="296" width="72" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="548" y="305" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.06em">MASK LOGITS</text>
+        <rect x="484" y="56" width="48" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="508" y="65" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CODEACT</text>
+        <rect x="604" y="288" width="44" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="644" y="297" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end" letter-spacing="0.06em">BROWSE</text>
+        <rect x="820" y="152" width="64" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="824" y="161" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.06em">SPILL DATA</text>
+        <rect x="648" y="192" width="44" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="672" y="201" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RECITE</text>
+        <rect x="52" y="64" width="304" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="52" y="64" width="304" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <rect x="60" y="70" width="32" height="12" rx="2" fill="transparent" stroke="#bf4520" stroke-opacity="0.45" stroke-width="0.8"/>
+        <text x="76" y="79" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CORE</text>
+        <text x="204" y="100" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Agent Loop + Planner</text>
+        <text x="204" y="114" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">100:1 input/output ratio</text>
+        <rect x="52" y="192" width="304" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="52" y="192" width="304" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="60" y="198" width="36" height="12" rx="2" fill="transparent" stroke="#4f5d75" stroke-opacity="0.45" stroke-width="0.8"/>
+        <text x="78" y="207" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CACHE</text>
+        <text x="204" y="228" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">KV-Cache Stable Prefix</text>
+        <text x="204" y="242" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">append-only, no timestamps</text>
+        <rect x="52" y="320" width="304" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="52" y="320" width="304" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <rect x="60" y="326" width="32" height="12" rx="2" fill="transparent" stroke="#bf4520" stroke-opacity="0.45" stroke-width="0.8"/>
+        <text x="76" y="335" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">GATE</text>
+        <text x="204" y="356" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Logit Mask State Machine</text>
+        <text x="204" y="370" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">masks disallowed tool tokens</text>
+        <rect x="444" y="192" width="184" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="444" y="192" width="184" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <rect x="452" y="198" width="24" height="12" rx="2" fill="transparent" stroke="#5a6580" stroke-opacity="0.45" stroke-width="0.8"/>
+        <text x="464" y="207" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">LLM</text>
+        <text x="536" y="228" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Frontier LLM + KV Cache</text>
+        <text x="536" y="242" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">10x cheaper cached tokens</text>
+        <rect x="712" y="64" width="200" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="712" y="64" width="200" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="720" y="70" width="32" height="12" rx="2" fill="transparent" stroke="#4f5d75" stroke-opacity="0.45" stroke-width="0.8"/>
+        <text x="736" y="79" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EXEC</text>
+        <text x="812" y="100" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">CodeAct Python / Shell</text>
+        <text x="812" y="114" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">data crunch inside VM</text>
+        <rect x="712" y="192" width="200" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="712" y="192" width="200" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="720" y="198" width="36" height="12" rx="2" fill="transparent" stroke="#4f5d75" stroke-opacity="0.45" stroke-width="0.8"/>
+        <text x="738" y="207" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">STATE</text>
+        <text x="812" y="228" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Filesystem + todo.md</text>
+        <text x="812" y="242" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">external memory &amp; recite</text>
+        <rect x="712" y="320" width="200" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="712" y="320" width="200" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="720" y="326" width="24" height="12" rx="2" fill="transparent" stroke="#4f5d75" stroke-opacity="0.45" stroke-width="0.8"/>
+        <text x="732" y="335" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">WEB</text>
+        <text x="812" y="356" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Headless Browser</text>
+        <text x="812" y="370" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">DOM &amp; web actions</text>
+        <text x="48" y="464" fill="#4f5d75" font-size="13" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif" text-anchor="start">Never mutate tool definitions mid-loop: static schemas + logit masking preserve KV-cache hit rates.</text>
+        <line x1="32" y1="492" x2="928" y2="492" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="36" y="504" width="12" height="12" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="54" y="513" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">Focal core / gate</text>
+        <rect x="168" y="504" width="12" height="12" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="186" y="513" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">Runtime / service</text>
+        <rect x="300" y="504" width="12" height="12" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="318" y="513" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">State / memory</text>
+        <rect x="416" y="504" width="12" height="12" rx="2" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="434" y="513" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">External / API</text>
+        <line x1="532" y1="510" x2="556" y2="510" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="562" y="513" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">Control / data</text>
+        <line x1="648" y1="510" x2="672" y2="510" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <text x="678" y="513" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">Async / optional</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

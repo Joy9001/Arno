@@ -84,6 +84,7 @@ product decisions unless explicitly adopted in [`plan.md`](arno/plan.md).
 
 | Survey | Covers |
 |---|---|
+| [`research/agent-architectures-2026/README.md`](research/agent-architectures-2026/README.md) | End-to-end architecture study of 14 production AI agents (developer, personal, generalist, and regulated verticals) with 15 diagrams and a six-item Wave 2 discussion agenda for Arno |
 | [`research/Urban India Salaried Financial Friction.md`](research/Urban%20India%20Salaried%20Financial%20Friction.md) | Independent reference study on everyday money friction for urban salaried Indian households (reference points, not product requirements) |
 
 ## Archived records in `archive/`
